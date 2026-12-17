@@ -1,0 +1,54 @@
+<div class="mapping-diff">
+  <header class="diff-header">
+    <span class="diff-version">Version {{ versionNumber() }}</span>
+    @if (createdAt()) {
+      <time class="diff-timestamp" [attr.datetime]="createdAt()">{{ createdAt() }}</time>
+    }
+    <button type="button" class="diff-toggle" (click)="toggleViewMode()">
+      @if (viewMode() === 'diff') {
+        Show Full Field Table
+      } @else {
+        Show Diff View
+      }
+    </button>
+  </header>
+
+  @if (viewMode() === 'diff') {
+    <table class="diff-table mono">
+      <tbody>
+        @for (row of diffRows(); track row.name) {
+          <tr [class]="'diff-row diff-' + row.kind">
+            <td class="diff-marker" aria-hidden="true">
+              @switch (row.kind) {
+                @case ('created') { + }
+                @case ('removed') { - }
+                @case ('updated') { ~ }
+                @default { &nbsp; }
+              }
+            </td>
+            <td class="diff-name" [style.padding-left.px]="row.depth * 16 + 8">{{ row.name }}</td>
+            <td class="diff-type">
+              @if (row.kind === 'updated') {
+                <span class="type-change">{{ row.oldType }} → {{ row.newType }}</span>
+              } @else {
+                {{ row.newType ?? row.oldType }}
+              }
+            </td>
+          </tr>
+        }
+      </tbody>
+    </table>
+  } @else {
+    <table class="diff-table mono">
+      <tbody>
+        @for (field of fullFields(); track field.path) {
+          <tr class="diff-row">
+            <td class="diff-marker" aria-hidden="true">&nbsp;</td>
+            <td class="diff-name" [style.padding-left.px]="field.depth * 16 + 8">{{ field.name }}</td>
+            <td class="diff-type">{{ field.type }}</td>
+          </tr>
+        }
+      </tbody>
+    </table>
+  }
+</div>

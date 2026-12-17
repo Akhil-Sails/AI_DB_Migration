@@ -1,0 +1,19 @@
+# Local virtualenv — never part of the build; also breaks Windows build-context
+# transfer (Linux venvs contain a lib64 -> lib symlink Windows can't read).
+.venv/
+venv/
+
+# Python cruft
+__pycache__/
+*.py[cod]
+*.pyo
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+htmlcov/
+.coverage
+*.egg-info/
+
+# Runtime data directory — always supplied at runtime via docker-compose's
+# env_file + volume mount (see docker-compose.yml), never needed in the image.
+.agenticdbmigrator/

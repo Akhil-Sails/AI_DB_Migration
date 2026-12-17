@@ -1,0 +1,178 @@
+<!-- Skeleton loader -->
+@if (isLoading()) {
+  <div class="aq__skeleton" aria-busy="true" aria-label="Loading questions">
+    <div class="aq__skeleton-bar aq__skeleton-bar--header"></div>
+    <div class="aq__skeleton-bar aq__skeleton-bar--card"></div>
+  </div>
+} @else if (isSubmitted()) {
+  <!-- Waiting for Tech Lead -->
+  <div class="aq__submitted" role="status">
+    <p class="aq__submitted-msg">Answers submitted. Waiting for Tech Lead approval.</p>
+  </div>
+} @else if (totalCount() === 0) {
+  <!-- Zero questions state -->
+  <div class="aq__empty" role="status">
+    <p>No relationship clarification needed. All foreign keys are defined.</p>
+  </div>
+} @else {
+  <!-- Panel header -->
+  <div class="aq__header" aria-live="polite">
+    <span class="aq__count">{{ confirmedCount() }} of {{ totalCount() }} relationships confirmed</span>
+    @if (lastSavedAt()) {
+      <span class="aq__saved">· Auto-saved {{ lastSavedAt() | date:'shortTime' }}</span>
+    }
+  </div>
+
+  <!-- Confirmed questions (collapsed) -->
+  @for (q of confirmedQuestions(); track q.id) {
+    <div class="aq__confirmed-row" [attr.aria-label]="q.tableName + '.' + q.columnName + ' confirmed'">
+      <span class="aq__confirmed-label">{{ q.tableName }}.{{ q.columnName }}</span>
+      <span class="aq__badge aq__badge--confirmed">Confirmed</span>
+      <button
+        class="btn-ghost text-xs px-2 py-1 ml-auto mr-2"
+        type="button"
+        (click)="revise(q.id)"
+      >Revise</button>
+      <button
+        class="aq__expand-btn"
+        type="button"
+        [attr.aria-expanded]="isExpanded(q.id)"
+        [attr.aria-controls]="'aq-detail-' + q.id"
+        (click)="toggleExpand(q.id)"
+      >{{ isExpanded(q.id) ? '▲' : '▼' }}</button>
+      @if (isExpanded(q.id)) {
+        <div [id]="'aq-detail-' + q.id" class="aq__confirmed-detail">
+          {{ q.reasoning }}
+        </div>
+      }
+    </div>
+  }
+
+  <!-- Active question card -->
+  @if (activeQuestion(); as q) {
+    <fieldset
+      class="aq__card"
+      [attr.aria-describedby]="'aq-impact-' + q.id"
+    >
+      <legend class="agent-content-marker mb-2 text-sm leading-relaxed block w-full">
+        <div class="text-[11px] font-bold uppercase tracking-wider text-blue-400 mb-1">⚡ Agent infers:</div>
+        <div class="text-[15px] text-gray-200">{{ q.reasoning }}</div>
+      </legend>
+
+      <p class="aq__rel-chip">
+        <span class="aq__chip">{{ q.relationshipType.replace('_', '-') }}</span>
+      </p>
+
+      <p [id]="'aq-impact-' + q.id" class="aq__impact">{{ q.downstreamImpact }}</p>
+
+      <!-- Default controls -->
+      @if (editMode() === 'none') {
+        <div class="aq__controls" role="group" aria-label="Answer options">
+          <button class="btn-primary" type="button" (click)="confirm()">
+            Confirm
+          </button>
+          <button class="btn-secondary" type="button" (click)="startEdit()">
+            Edit &amp; Confirm
+          </button>
+          <button class="btn-ghost" type="button" (click)="startManual()">
+            Define Manually
+          </button>
+        </div>
+      }
+
+      <!-- Edit & Confirm: inline relationship type selector -->
+      @if (editMode() === 'edit') {
+        <div class="aq__edit-form" role="group" aria-label="Edit relationship type">
+          <label class="aq__label" for="aq-rel-type">Relationship type</label>
+          <select
+            id="aq-rel-type"
+            class="aq__select"
+            [ngModel]="editRelType()"
+            (ngModelChange)="editRelType.set($event)"
+          >
+            <option value="one_to_many">One-to-Many</option>
+            <option value="many_to_one">Many-to-One</option>
+            <option value="one_to_one">One-to-One</option>
+            <option value="many_to_many">Many-to-Many</option>
+          </select>
+          <div class="aq__edit-actions">
+            <button class="btn-primary" type="button" (click)="confirmWithEdit()">Apply &amp; Confirm</button>
+            <button class="btn-ghost" type="button" (click)="cancelEdit()">Cancel</button>
+          </div>
+        </div>
+      }
+
+      <!-- Define Manually: inline form, no modal -->
+      @if (editMode() === 'manual') {
+        <div class="aq__manual-form" role="group" aria-label="Define relationship manually">
+          <div class="aq__field">
+            <label class="aq__label" for="aq-src-table">Parent table</label>
+            <select
+              id="aq-src-table"
+              class="aq__select"
+              [ngModel]="manualSourceTable()"
+              (ngModelChange)="manualSourceTable.set($event)"
+            >
+              @for (t of availableTables(); track t) {
+                <option [value]="t">{{ t }}</option>
+              }
+            </select>
+          </div>
+          <div class="aq__field">
+            <label class="aq__label" for="aq-tgt-table">Child table</label>
+            <select
+              id="aq-tgt-table"
+              class="aq__select"
+              [ngModel]="manualTargetTable()"
+              (ngModelChange)="manualTargetTable.set($event)"
+            >
+              @for (t of availableTables(); track t) {
+                <option [value]="t">{{ t }}</option>
+              }
+            </select>
+          </div>
+          <div class="aq__field">
+            <label class="aq__label" for="aq-manual-rel">Relationship type</label>
+            <select
+              id="aq-manual-rel"
+              class="aq__select"
+              [ngModel]="manualRelType()"
+              (ngModelChange)="manualRelType.set($event)"
+            >
+              <option value="one_to_many">One-to-Many</option>
+              <option value="many_to_one">Many-to-One</option>
+              <option value="one_to_one">One-to-One</option>
+              <option value="many_to_many">Many-to-Many</option>
+            </select>
+          </div>
+          <div class="aq__field">
+            <label class="aq__label" for="aq-notes">Notes (optional)</label>
+            <textarea
+              id="aq-notes"
+              class="aq__textarea"
+              rows="2"
+              [ngModel]="manualNotes()"
+              (ngModelChange)="manualNotes.set($event)"
+            ></textarea>
+          </div>
+          <div class="aq__edit-actions">
+            <button class="btn-primary" type="button" (click)="applyManual()">Apply</button>
+            <button class="btn-ghost" type="button" (click)="cancelEdit()">Cancel</button>
+          </div>
+        </div>
+      }
+    </fieldset>
+  }
+
+  <!-- Submit All Answers button -->
+  <div class="aq__footer">
+    <button
+      class="btn-primary w-full py-2.5 flex justify-center"
+      type="button"
+      [disabled]="!allConfirmed()"
+      (click)="submitAllAnswers()"
+    >
+      Submit All Answers
+    </button>
+  </div>
+}

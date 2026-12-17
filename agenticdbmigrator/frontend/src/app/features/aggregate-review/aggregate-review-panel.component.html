@@ -1,0 +1,194 @@
+<div class="agg-panel">
+
+  <!-- Discovery banner (shown in both phases) -->
+  <div class="agg-panel__banner" [class.agg-panel__banner--review]="isReviewPhase" role="status">
+    @if (!isReviewPhase) {
+      <span class="agg-panel__banner-icon" aria-hidden="true">⚡</span>
+      <span class="agg-panel__banner-text">
+        Agent is identifying aggregate boundaries
+        <span class="dots" aria-label="loading"></span>
+      </span>
+    } @else {
+      <span class="agg-panel__banner-icon agg-panel__banner-icon--review" aria-hidden="true">✦</span>
+      <span class="agg-panel__banner-text">
+        Review aggregate boundaries before mappings are generated.
+        You can rename indexes or exclude tables below.
+      </span>
+    }
+  </div>
+
+  <!-- Loading skeleton -->
+  @if (loading()) {
+    <div class="agg-panel__skeleton" aria-busy="true" aria-label="Loading aggregates">
+      @for (i of [1, 2, 3]; track i) {
+        <div class="agg-panel__skeleton-card">
+          <div class="agg-panel__skeleton-line agg-panel__skeleton-line--title"></div>
+          <div class="agg-panel__skeleton-line agg-panel__skeleton-line--body"></div>
+          <div class="agg-panel__skeleton-line agg-panel__skeleton-line--body agg-panel__skeleton-line--short"></div>
+        </div>
+      }
+    </div>
+  }
+
+  <!-- Empty state -->
+  @if (!loading() && aggregates().length === 0 && !error()) {
+    <div class="agg-panel__empty">
+      <p>No aggregate boundaries have been proposed yet.</p>
+      @if (!isReviewPhase) {
+        <p class="agg-panel__empty-sub">Aggregates will appear as the agent analyses your schema topology.</p>
+      }
+    </div>
+  }
+
+  <!-- Error state -->
+  @if (error()) {
+    <div class="agg-panel__error" role="alert">
+      <span class="agg-panel__error-icon" aria-hidden="true">⚠</span>
+      <span>{{ error() }}</span>
+    </div>
+  }
+
+  <!-- Orphaned Tables -->
+  @if (!loading() && orphans().length > 0) {
+    <div class="agg-panel__orphans-section">
+      <h3 class="agg-panel__section-title">Requires Decision ({{ orphans().length }})</h3>
+      <p class="text-sm text-gray-400 mb-4">These tables have no foreign keys or obvious associations. Include them as standalone indexes or exclude them — any left undecided will be excluded automatically on approval.</p>
+      
+      <ol class="agg-panel__list">
+        @for (orphan of orphans(); track orphan.id) {
+          <li class="agg-panel__card agg-panel__card--orphan">
+            <div class="agg-panel__card-header">
+              <span class="agg-panel__root mono">{{ orphan.aggregate_root }}</span>
+              <span class="badge badge--error">Orphaned</span>
+            </div>
+            <div class="agg-panel__reasoning mt-2 text-sm text-gray-300">
+              Isolation Reason: {{ orphan.isolation_reason }}
+            </div>
+            
+            @if (orphan.status === 'orphaned') {
+              <div class="agg-panel__orphan-actions mt-3 flex gap-2">
+                <button class="btn btn-sm btn--outline" (click)="decideOrphan(orphan, 'skip')">Exclude Table</button>
+                <div class="flex items-center gap-2 flex-1">
+                  <input type="text" #indexName class="agg-panel__index-input mono w-full" placeholder="index_name" [value]="orphan.aggregate_root.toLowerCase().replace('.', '_')" />
+                  <button class="btn btn-sm btn--primary" (click)="decideOrphan(orphan, 'include', indexName.value)">Make Standalone</button>
+                </div>
+              </div>
+            } @else {
+              <div class="mt-3 text-sm font-semibold text-gray-400">
+                Decision: {{ orphan.status === 'skip' ? 'Excluded' : 'Included' }}
+              </div>
+            }
+          </li>
+        }
+      </ol>
+    </div>
+  }
+
+  <!-- Aggregate cards -->
+  @if (!loading() && aggregates().length > 0) {
+    <h3 class="agg-panel__section-title mt-6">Proposed Aggregates ({{ aggregates().length }})</h3>
+    <ol class="agg-panel__list" aria-label="Proposed aggregates">
+      @for (agg of aggregates(); track agg.id) {
+        <li
+          class="agg-panel__card"
+          [class.agg-panel__card--skipped]="_isSkipped(agg)"
+          [attr.aria-label]="'Aggregate: ' + agg.aggregate_root"
+        >
+          <!-- Card header -->
+          <div class="agg-panel__card-header">
+            <span class="agg-panel__root mono">{{ agg.aggregate_root }}</span>
+            <div class="agg-panel__card-chips">
+              <span class="badge badge--accent" aria-label="Aggregate root">Root</span>
+              @if (_isSkipped(agg)) {
+                <span class="badge badge--muted" aria-label="Excluded">Excluded</span>
+              }
+            </div>
+          </div>
+
+          <!-- Owned tables -->
+          @if (agg.owned_tables && agg.owned_tables.length > 0) {
+            <div class="agg-panel__owns">
+              <span class="agg-panel__label">OWNS</span>
+              <div class="agg-panel__chips">
+                @for (tbl of agg.owned_tables; track tbl) {
+                  <span class="badge badge--muted mono">{{ tbl }}</span>
+                }
+              </div>
+            </div>
+          } @else {
+            <div class="agg-panel__owns">
+              <span class="agg-panel__label">OWNS</span>
+              <span class="agg-panel__no-children">No child tables — standalone index</span>
+            </div>
+          }
+
+          <!-- Agent reasoning -->
+          @if (agg.reasoning) {
+            <div class="agg-panel__reasoning agent-content-marker" aria-label="Agent-generated content">
+              <div class="text-[11px] font-bold uppercase tracking-wider text-blue-400 mb-1">⚡ Agent reasoning</div>
+              <div class="text-[15px] text-gray-200 leading-relaxed">{{ agg.reasoning }}</div>
+            </div>
+          }
+
+          <!-- Index name field -->
+          <div class="agg-panel__index-row">
+            <label class="agg-panel__label" [for]="'index-' + agg.id">INDEX NAME</label>
+            <input
+              [id]="'index-' + agg.id"
+              class="agg-panel__index-input mono"
+              type="text"
+              [value]="_indexName(agg)"
+              [disabled]="!isReviewPhase || _isSkipped(agg)"
+              [placeholder]="agg.aggregate_root.toLowerCase().replace('.', '_')"
+              (input)="onIndexNameChange(agg, $any($event.target).value)"
+              [attr.aria-label]="'Elasticsearch index name for ' + agg.aggregate_root"
+            />
+          </div>
+
+          <!-- Skip toggle -->
+          <div class="agg-panel__skip-row">
+            <label class="agg-panel__skip-label">
+              <input
+                type="checkbox"
+                class="agg-panel__skip-checkbox"
+                [checked]="_isSkipped(agg)"
+                [disabled]="!isReviewPhase"
+                (change)="onSkipToggle(agg, $any($event.target).checked)"
+                [attr.aria-label]="'Exclude ' + agg.aggregate_root + ' from Elasticsearch migration'"
+              />
+              <span>Skip this aggregate — exclude from Elasticsearch migration</span>
+            </label>
+          </div>
+        </li>
+      }
+    </ol>
+
+    <!-- Approve footer (review phase only) -->
+    @if (isReviewPhase) {
+      <div class="agg-panel__footer">
+        @if (error()) {
+          <p class="agg-panel__footer-error" role="alert">{{ error() }}</p>
+        }
+        <button
+          type="button"
+          class="btn-primary w-full py-2.5 flex justify-center text-[13px] tracking-wide"
+          [disabled]="!canApprove()"
+          (click)="approveAll()"
+          [attr.aria-busy]="approving()"
+          [attr.aria-label]="'Approve ' + nonSkipCount() + ' aggregate boundaries and generate mappings'"
+        >
+          @if (approving()) {
+            <span class="dots" aria-hidden="true"></span>
+            <span>Approving…</span>
+          } @else {
+            <span>Approve All Aggregates</span>
+            @if (nonSkipCount() > 0) {
+              <span class="badge badge--accent" aria-hidden="true">{{ nonSkipCount() }}</span>
+            }
+          }
+        </button>
+      </div>
+    }
+  }
+
+</div>

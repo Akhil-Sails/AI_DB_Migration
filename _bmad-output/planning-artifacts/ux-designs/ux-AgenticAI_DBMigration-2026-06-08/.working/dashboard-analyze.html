@@ -1,0 +1,397 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=1440">
+<title>AgenticDBMigrator — Dashboard (ANALYZE stage)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg: #0D1117;
+    --surface: #161B22;
+    --surface-elevated: #1C2128;
+    --border: #30363D;
+    --border-subtle: #21262D;
+    --text-primary: #E6EDF3;
+    --text-secondary: #8B949E;
+    --text-muted: #484F58;
+    --accent: #6366F1;
+    --accent-hover: #818CF8;
+    --accent-subtle: #1E1B4B;
+    --accent-text: #A5B4FC;
+    --success: #3FB950;
+    --success-subtle: #0D2119;
+    --success-border: rgba(63,185,80,0.2);
+    --warning: #D29922;
+    --warning-subtle: #2D1F00;
+    --warning-border: rgba(210,153,34,0.2);
+    --danger: #F85149;
+    --danger-subtle: #2D0F0E;
+    --danger-border: rgba(248,81,73,0.2);
+    --info: #58A6FF;
+    --info-subtle: #051D3B;
+    --info-border: rgba(88,166,255,0.2);
+    --font-ui: 'Inter', system-ui, sans-serif;
+    --font-mono: 'JetBrains Mono', 'Fira Code', monospace;
+  }
+
+  html, body { height: 100%; background: var(--bg); color: var(--text-primary); font-family: var(--font-ui); font-size: 14px; line-height: 1.6; }
+
+  /* Layout */
+  .shell { display: flex; height: 100vh; overflow: hidden; }
+
+  /* Sidebar */
+  .sidebar {
+    width: 56px;
+    background: var(--bg);
+    border-right: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 12px 0;
+    flex-shrink: 0;
+    gap: 4px;
+  }
+  .sidebar-logo { width: 32px; height: 32px; background: var(--accent); border-radius: 8px; margin-bottom: 16px; display: flex; align-items: center; justify-content: center; font-size: 16px; }
+  .sidebar-icon { width: 40px; height: 40px; border-radius: 6px; display: flex; align-items: center; justify-content: center; cursor: pointer; color: var(--text-muted); transition: all 150ms; position: relative; }
+  .sidebar-icon:hover { background: var(--surface-elevated); color: var(--text-primary); }
+  .sidebar-icon.active { background: var(--accent-subtle); color: var(--accent-text); }
+  .sidebar-badge { position: absolute; top: 6px; right: 6px; background: var(--accent); color: #fff; font-size: 9px; font-weight: 600; width: 14px; height: 14px; border-radius: 9999px; display: flex; align-items: center; justify-content: center; }
+  .sidebar-stage-pill { margin-top: auto; background: var(--accent-subtle); color: var(--accent-text); font-size: 9px; font-weight: 600; padding: 3px 6px; border-radius: 9999px; text-transform: uppercase; letter-spacing: 0.06em; writing-mode: vertical-rl; transform: rotate(180deg); }
+
+  /* Main content */
+  .main { flex: 1; display: flex; flex-direction: column; overflow: hidden; }
+
+  /* Pipeline bar */
+  .pipeline-bar {
+    height: 52px;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    padding: 0 20px;
+    flex-shrink: 0;
+    gap: 0;
+  }
+  .pipeline-stages { display: flex; align-items: center; gap: 0; }
+  .stage { display: flex; align-items: center; }
+  .stage-pill {
+    display: flex; align-items: center; gap: 5px;
+    padding: 3px 11px;
+    border-radius: 9999px;
+    font-size: 12px;
+    white-space: nowrap;
+  }
+  .stage-pill.complete { background: var(--accent-subtle); color: var(--accent-text); border: 1px solid rgba(99,102,241,0.25); }
+  .stage-pill.active { background: var(--accent); color: #fff; animation: pulse 2s infinite ease-in-out; }
+  .stage-pill.pending { background: transparent; color: var(--text-muted); border: 1px solid var(--border-subtle); }
+  @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.8; } }
+  .stage-connector { width: 20px; height: 1px; background: var(--border-subtle); margin: 0 2px; }
+  .stage-connector.filled { background: rgba(99,102,241,0.35); }
+
+  /* Content body */
+  .content-body { flex: 1; display: flex; flex-direction: column; overflow: hidden; padding: 0; }
+
+  /* ER diagram panel */
+  .er-panel {
+    height: 42vh;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    position: relative;
+    flex-shrink: 0;
+  }
+  .panel-header {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 10px 20px;
+    border-bottom: 1px solid var(--border-subtle);
+  }
+  .panel-title { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.08em; color: var(--text-secondary); }
+  .panel-actions { display: flex; gap: 6px; }
+  .btn-xs { font-size: 11px; padding: 3px 9px; border-radius: 5px; border: 1px solid var(--border); background: transparent; color: var(--text-secondary); cursor: pointer; font-family: var(--font-ui); }
+  .btn-xs:hover { background: var(--surface-elevated); color: var(--text-primary); }
+
+  /* ER canvas */
+  .er-canvas { position: relative; width: 100%; height: calc(100% - 41px); overflow: hidden; }
+  .er-node {
+    position: absolute;
+    background: var(--surface-elevated);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 6px 10px;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--text-primary);
+    white-space: nowrap;
+    cursor: pointer;
+    transition: background 300ms ease, border-color 300ms ease;
+  }
+  .er-node:hover { border-color: var(--accent); }
+  .er-node.status-analyzed { background: var(--accent-subtle); border-color: rgba(99,102,241,0.3); color: var(--accent-text); }
+  .er-node.status-analyzing { background: var(--info-subtle); border-color: var(--info-border); color: var(--info); }
+  .er-node.status-pending { background: var(--surface-elevated); border-color: var(--border-subtle); color: var(--text-muted); }
+  .er-node.status-flagged { background: var(--warning-subtle); border-color: var(--warning-border); color: var(--warning); }
+
+  /* ER progress note */
+  .er-progress-note {
+    position: absolute;
+    bottom: 12px;
+    left: 20px;
+    background: var(--surface-elevated);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 6px 12px;
+    font-size: 12px;
+    color: var(--text-secondary);
+  }
+  .er-progress-note span { color: var(--accent-text); font-weight: 500; }
+
+  /* Bottom panels */
+  .bottom-panels { flex: 1; display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 0; overflow: hidden; border-top: 1px solid var(--border); }
+  .bottom-panel { border-right: 1px solid var(--border); display: flex; flex-direction: column; overflow: hidden; }
+  .bottom-panel:last-child { border-right: none; }
+  .bottom-panel-content { flex: 1; overflow-y: auto; padding: 0; }
+
+  /* Table grid */
+  .table-grid { width: 100%; border-collapse: collapse; }
+  .table-grid th { padding: 6px 16px; text-align: left; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-muted); border-bottom: 1px solid var(--border-subtle); background: var(--surface); position: sticky; top: 0; }
+  .table-grid td { padding: 7px 16px; border-bottom: 1px solid var(--border-subtle); font-size: 12px; vertical-align: middle; }
+  .table-grid tr:hover td { background: var(--surface-elevated); cursor: pointer; }
+  .table-grid tr.error-row td { border-left: 3px solid var(--danger); }
+  .td-name { font-family: var(--font-mono); font-size: 12px; color: var(--text-primary); }
+  .td-rows { font-family: var(--font-mono); font-size: 11px; color: var(--text-secondary); text-align: right; }
+  .td-status { }
+  .td-time { font-size: 11px; color: var(--text-muted); }
+
+  /* Badges */
+  .badge { display: inline-flex; align-items: center; gap: 3px; padding: 1px 7px; border-radius: 9999px; font-size: 11px; font-weight: 500; white-space: nowrap; }
+  .badge-accent { background: var(--accent-subtle); color: var(--accent-text); border: 1px solid rgba(99,102,241,0.2); }
+  .badge-success { background: var(--success-subtle); color: var(--success); border: 1px solid var(--success-border); }
+  .badge-warning { background: var(--warning-subtle); color: var(--warning); border: 1px solid var(--warning-border); }
+  .badge-danger { background: var(--danger-subtle); color: var(--danger); border: 1px solid var(--danger-border); }
+  .badge-muted { background: rgba(48,54,61,0.6); color: var(--text-secondary); border: 1px solid var(--border-subtle); }
+
+  /* Dots animation */
+  .dots::after { content: ''; animation: dots 1.5s infinite; }
+  @keyframes dots { 0% { content: ''; } 33% { content: '.'; } 66% { content: '..'; } 100% { content: '...'; } }
+
+  /* Empty / info states */
+  .panel-empty { padding: 24px 16px; color: var(--text-muted); font-size: 13px; }
+
+  /* Analysis summary banner */
+  .analysis-banner {
+    background: var(--info-subtle);
+    border: 1px solid var(--info-border);
+    border-radius: 6px;
+    margin: 12px 16px;
+    padding: 8px 12px;
+    font-size: 12px;
+    color: var(--info);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+</style>
+</head>
+<body>
+<div class="shell">
+
+  <!-- Sidebar -->
+  <div class="sidebar">
+    <div class="sidebar-logo">⚡</div>
+    <div class="sidebar-icon active" title="Dashboard">
+      <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
+    </div>
+    <div class="sidebar-icon" title="Action Items">
+      <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path d="M20 4H4a1 1 0 00-1 1v2a1 1 0 001 1h16a1 1 0 001-1V5a1 1 0 00-1-1zM4 13h16M4 17h10"/></svg>
+    </div>
+    <div class="sidebar-icon" title="Settings">
+      <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 010 2.83 2 2 0 01-2.83 0l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-4 0v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83-2.83l.06-.06A1.65 1.65 0 004.68 15a1.65 1.65 0 00-1.51-1H3a2 2 0 010-4h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 012.83-2.83l.06.06A1.65 1.65 0 009 4.68a1.65 1.65 0 001-1.51V3a2 2 0 014 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 2.83l-.06.06A1.65 1.65 0 0019.4 9a1.65 1.65 0 001.51 1H21a2 2 0 010 4h-.09a1.65 1.65 0 00-1.51 1z"/></svg>
+    </div>
+    <div class="sidebar-stage-pill">ANALYZE</div>
+  </div>
+
+  <!-- Main -->
+  <div class="main">
+
+    <!-- Pipeline bar -->
+    <div class="pipeline-bar">
+      <div class="pipeline-stages">
+        <div class="stage">
+          <div class="stage-pill complete">
+            <svg width="10" height="10" viewBox="0 0 10 10" fill="none"><path d="M2 5l2.5 2.5L8 3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            CONNECT
+          </div>
+        </div>
+        <div class="stage-connector filled"></div>
+        <div class="stage">
+          <div class="stage-pill active">ANALYZE <span class="dots"></span></div>
+        </div>
+        <div class="stage-connector"></div>
+        <div class="stage"><div class="stage-pill pending">CLARIFY</div></div>
+        <div class="stage-connector"></div>
+        <div class="stage"><div class="stage-pill pending">PROPOSE</div></div>
+        <div class="stage-connector"></div>
+        <div class="stage"><div class="stage-pill pending">REVIEW</div></div>
+        <div class="stage-connector"></div>
+        <div class="stage"><div class="stage-pill pending">APPROVE</div></div>
+        <div class="stage-connector"></div>
+        <div class="stage"><div class="stage-pill pending">MIGRATE</div></div>
+        <div class="stage-connector"></div>
+        <div class="stage"><div class="stage-pill pending">VALIDATE</div></div>
+        <div class="stage-connector"></div>
+        <div class="stage"><div class="stage-pill pending">COMPLETE</div></div>
+      </div>
+    </div>
+
+    <!-- Content body -->
+    <div class="content-body">
+
+      <!-- ER Diagram panel -->
+      <div class="er-panel">
+        <div class="panel-header">
+          <span class="panel-title">ER DIAGRAM</span>
+          <div class="panel-actions">
+            <button class="btn-xs">SVG</button>
+            <button class="btn-xs">PNG</button>
+            <button class="btn-xs">HTML</button>
+          </div>
+        </div>
+        <div class="er-canvas">
+          <!-- Nodes — sample schema, realistic positions -->
+          <div class="er-node status-analyzed" style="left:120px;top:40px">customers</div>
+          <div class="er-node status-analyzed" style="left:280px;top:20px">orders</div>
+          <div class="er-node status-analyzed" style="left:440px;top:60px">order_items</div>
+          <div class="er-node status-analyzed" style="left:380px;top:140px">products</div>
+          <div class="er-node status-analyzed" style="left:540px;top:150px">product_categories</div>
+          <div class="er-node status-analyzed" style="left:60px;top:130px">addresses</div>
+          <div class="er-node status-analyzed" style="left:200px;top:160px">payments</div>
+          <div class="er-node status-analyzing" style="left:300px;top:220px">invoices <span class="dots"></span></div>
+          <div class="er-node status-analyzing" style="left:460px;top:240px">shipments <span class="dots"></span></div>
+          <div class="er-node status-pending" style="left:100px;top:230px">returns</div>
+          <div class="er-node status-pending" style="left:620px;top:80px">inventory</div>
+          <div class="er-node status-pending" style="left:620px;top:160px">warehouses</div>
+          <div class="er-node status-flagged" style="left:700px;top:240px">⚠ product_tags</div>
+          <div class="er-node status-pending" style="left:170px;top:280px">audit_log</div>
+
+          <!-- SVG edges (simplified arrows) -->
+          <svg style="position:absolute;top:0;left:0;width:100%;height:100%;pointer-events:none" overflow="visible">
+            <defs><marker id="arr" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto"><path d="M0,0 L0,6 L6,3 z" fill="rgba(99,102,241,0.3)"/></marker></defs>
+            <line x1="192" y1="52" x2="282" y2="38" stroke="rgba(99,102,241,0.3)" stroke-width="1" marker-end="url(#arr)"/>
+            <line x1="340" y1="38" x2="440" y2="68" stroke="rgba(99,102,241,0.3)" stroke-width="1" marker-end="url(#arr)"/>
+            <line x1="490" y1="88" x2="420" y2="148" stroke="rgba(99,102,241,0.3)" stroke-width="1" marker-end="url(#arr)"/>
+            <line x1="130" y1="72" x2="90" y2="138" stroke="rgba(99,102,241,0.3)" stroke-width="1" marker-end="url(#arr)"/>
+            <line x1="310" y1="55" x2="230" y2="168" stroke="rgba(99,102,241,0.3)" stroke-width="1" marker-end="url(#arr)"/>
+          </svg>
+
+          <div class="er-progress-note">
+            Analyzing <span>42 tables</span> · 28 complete · 14 remaining
+          </div>
+        </div>
+      </div>
+
+      <!-- Bottom panels -->
+      <div class="bottom-panels">
+
+        <!-- Table Status Grid -->
+        <div class="bottom-panel">
+          <div class="panel-header">
+            <span class="panel-title">TABLE STATUS</span>
+            <span style="font-size:11px;color:var(--text-muted)">28 / 42</span>
+          </div>
+          <div class="bottom-panel-content">
+            <table class="table-grid">
+              <thead>
+                <tr>
+                  <th>Table</th>
+                  <th style="text-align:right">Rows</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td class="td-name">customers</td>
+                  <td class="td-rows">380,200</td>
+                  <td><span class="badge badge-accent">Analyzed</span></td>
+                </tr>
+                <tr>
+                  <td class="td-name">orders</td>
+                  <td class="td-rows">1,247,830</td>
+                  <td><span class="badge badge-accent">Analyzed</span></td>
+                </tr>
+                <tr>
+                  <td class="td-name">order_items</td>
+                  <td class="td-rows">3,841,200</td>
+                  <td><span class="badge badge-accent">Analyzed</span></td>
+                </tr>
+                <tr>
+                  <td class="td-name">products</td>
+                  <td class="td-rows">48,600</td>
+                  <td><span class="badge badge-accent">Analyzed</span></td>
+                </tr>
+                <tr>
+                  <td class="td-name">payments</td>
+                  <td class="td-rows">1,182,400</td>
+                  <td><span class="badge badge-accent">Analyzed</span></td>
+                </tr>
+                <tr>
+                  <td class="td-name">invoices</td>
+                  <td class="td-rows">—</td>
+                  <td><span class="badge badge-accent"><span class="dots"></span> Analyzing</span></td>
+                </tr>
+                <tr>
+                  <td class="td-name">shipments</td>
+                  <td class="td-rows">—</td>
+                  <td><span class="badge badge-accent"><span class="dots"></span> Analyzing</span></td>
+                </tr>
+                <tr>
+                  <td class="td-name">product_tags</td>
+                  <td class="td-rows">—</td>
+                  <td><span class="badge badge-muted">Pending</span></td>
+                </tr>
+                <tr>
+                  <td class="td-name">returns</td>
+                  <td class="td-rows">—</td>
+                  <td><span class="badge badge-muted">Pending</span></td>
+                </tr>
+                <tr>
+                  <td class="td-name">audit_log</td>
+                  <td class="td-rows">—</td>
+                  <td><span class="badge badge-muted">Pending</span></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Action Items / Agent Questions -->
+        <div class="bottom-panel">
+          <div class="panel-header">
+            <span class="panel-title">ACTION ITEMS</span>
+            <span style="font-size:11px;color:var(--text-muted)">0 pending</span>
+          </div>
+          <div class="bottom-panel-content">
+            <div class="panel-empty">
+              Nothing needs your attention right now. Action items will appear when the agent has questions or when Tech Lead review is ready.
+            </div>
+          </div>
+        </div>
+
+        <!-- Errors -->
+        <div class="bottom-panel">
+          <div class="panel-header">
+            <span class="panel-title">ERRORS</span>
+          </div>
+          <div class="bottom-panel-content">
+            <div class="panel-empty">No errors.</div>
+          </div>
+        </div>
+
+      </div>
+    </div><!-- content-body -->
+  </div><!-- main -->
+</div><!-- shell -->
+</body>
+</html>

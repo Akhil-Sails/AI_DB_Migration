@@ -1,0 +1,48 @@
+<div class="modal-overlay">
+  <div
+    #dialog
+    class="modal-dialog"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="low-confidence-gate-title"
+    tabindex="-1"
+    (keydown)="onKeydown($event)"
+  >
+    <h2 id="low-confidence-gate-title">
+      <span class="modal-warning-icon" aria-hidden="true">⚠</span>
+      Low Confidence Mapping
+    </h2>
+
+    <div class="modal-index-name">
+      Index name: <code class="mono">{{ mappingName() }}</code>
+    </div>
+
+    @if (reasoning()) {
+      <section class="agent-content-marker" aria-label="Agent-generated content">
+        <div class="agent-label">⚡ Agent uncertainty</div>
+        <p class="agent-text">{{ reasoning() }}</p>
+      </section>
+    }
+
+    <p class="modal-affected">
+      <strong>Affected:</strong> Approving a low-confidence mapping on a large table can be costly to undo once migration starts — please review the agent's reasoning carefully before proceeding.
+    </p>
+
+    <label for="low-confidence-confirm-input">Type {{ confirmPhrase }} to confirm</label>
+    <input
+      id="low-confidence-confirm-input"
+      type="text"
+      class="confirm-input"
+      [(ngModel)]="confirmText"
+      autocomplete="off"
+    />
+
+    <div class="modal-actions">
+      <button type="button" class="btn-secondary" (click)="onCancel()">Cancel</button>
+      <button type="button" class="btn-danger" [disabled]="!canConfirm()" (click)="onConfirm()">
+        Confirm Approval
+      </button>
+    </div>
+  </div>
+</div>
+

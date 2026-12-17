@@ -1,0 +1,81 @@
+<div class="mismatch-card" [ngClass]="'mismatch-card--' + mismatch.severity">
+  <div class="mismatch-card__header">
+    <div class="mismatch-card__title-row">
+      <span class="severity-marker" aria-hidden="true">
+        {{ mismatch.severity === 'info' ? '○' : '●' }}
+      </span>
+      <span class="severity-label">{{ mismatch.severity | uppercase }}</span>
+      <span class="source-object">{{ mismatch.source_object }} &middot; line {{ mismatch.line_no ?? '?' }}</span>
+    </div>
+    <button type="button" class="btn-text show-sql-btn" (click)="toggleSql()" [attr.aria-expanded]="showSql()">
+      <span aria-hidden="true">{{ showSql() ? '▾' : '▸' }}</span>
+      {{ showSql() ? 'hide SQL' : 'show SQL' }}
+    </button>
+  </div>
+
+  @if (showSql()) {
+    <div class="mismatch-card__sql-block">
+      <code>{{ mismatch.raw_clause }}</code>
+    </div>
+  }
+
+  <div class="mismatch-card__body">
+    <p class="mismatch-card__description">This join {{ mismatch.severity === 'critical' ? 'looks wrong' : 'couldn\'t be confirmed' }}:</p>
+    
+    <div class="mismatch-card__diff">
+      <div class="diff-line">
+        <span class="diff-table">{{ mismatch.from_table }}.{{ mismatch.left_column }}</span>
+        <span class="diff-equals">=</span>
+        <span class="diff-table diff-table--wrong">
+          {{ mismatch.to_table }}.<span class="strikethrough">{{ mismatch.right_column }}</span>
+        </span>
+        <span class="diff-cross" aria-hidden="true">✗</span>
+      </div>
+    </div>
+
+    <p class="mismatch-card__detail">{{ mismatch.detail }}</p>
+
+    @if (mismatch.suggestion) {
+      <div class="mismatch-card__suggestion">
+        <div class="suggestion-header">Suggested fix</div>
+        <div class="suggestion-body">
+          <div class="diff-line">
+            <span class="diff-table">{{ mismatch.from_table }}.{{ mismatch.left_column }}</span>
+            <span class="diff-equals">=</span>
+            <span class="diff-table diff-table--right">{{ mismatch.suggestion }}</span>
+          </div>
+          <div class="suggestion-reason">
+            <span class="reason-label">Why:</span>
+            <span class="reason-text">{{ mismatch.fk_backing }}</span>
+          </div>
+        </div>
+      </div>
+    }
+  </div>
+
+  <div class="mismatch-card__actions">
+    @if (mismatch.suggestion) {
+      <button type="button" class="btn-primary accept-btn" (click)="acceptFix()">
+        <span aria-hidden="true">✓</span> Accept fix
+      </button>
+    }
+    <button type="button" class="btn-secondary" (click)="keepAsIs()">Keep as-is</button>
+    
+    <div class="not-a-bug-container">
+      <button type="button" class="btn-secondary dropdown-btn" (click)="toggleNotABugReason()">
+        Not a bug <span aria-hidden="true">⌄</span>
+      </button>
+      
+      @if (showNotABugReason()) {
+        <div class="not-a-bug-dropdown">
+          <select [(ngModel)]="notABugReason" class="reason-select">
+            <option value="legacy intentional">legacy intentional</option>
+            <option value="validator misread schema">validator misread schema</option>
+            <option value="other">other</option>
+          </select>
+          <button type="button" class="btn-primary submit-reason-btn" (click)="submitNotABug()">Submit</button>
+        </div>
+      }
+    </div>
+  </div>
+</div>

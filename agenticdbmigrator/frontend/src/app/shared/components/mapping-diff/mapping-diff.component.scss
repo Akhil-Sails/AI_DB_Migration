@@ -1,0 +1,86 @@
+.mapping-diff {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.diff-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--color-text-secondary);
+}
+
+.diff-version {
+  font-weight: 600;
+  color: var(--color-text-primary);
+}
+
+.diff-timestamp {
+  flex: 1;
+}
+
+.diff-toggle {
+  padding: 2px 8px;
+  border-radius: 4px;
+  border: 1px solid var(--color-border);
+  background-color: transparent;
+  color: var(--color-text-primary);
+  font-size: 11px;
+  cursor: pointer;
+
+  &:hover {
+    background-color: var(--color-surface-elevated);
+  }
+}
+
+.diff-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.diff-row td {
+  padding: 4px 8px;
+  border-top: 1px solid var(--color-border-subtle);
+}
+
+.diff-marker {
+  width: 1.5em;
+  text-align: center;
+  font-weight: 700;
+}
+
+.diff-type {
+  text-align: right;
+  color: var(--color-text-secondary);
+}
+
+.diff-created {
+  background-color: var(--color-success-subtle);
+
+  .diff-marker {
+    color: var(--color-success);
+  }
+}
+
+.diff-removed {
+  background-color: var(--color-danger-subtle);
+
+  .diff-marker {
+    color: var(--color-danger);
+  }
+}
+
+.diff-updated {
+  background-color: var(--color-warning-subtle);
+
+  .diff-marker {
+    color: var(--color-warning);
+  }
+}
+
+.type-change {
+  font-weight: 600;
+}

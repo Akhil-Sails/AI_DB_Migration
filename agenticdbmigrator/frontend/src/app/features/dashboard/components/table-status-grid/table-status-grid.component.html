@@ -1,0 +1,72 @@
+<div class="tsg">
+  <!-- Header row -->
+  <div class="tsg__header">
+    <button class="tsg__th tsg__th--name" (click)="sort('tableName')" [attr.aria-label]="'Sort by Table Name' + (sortKey() === 'tableName' ? (sortAsc() ? ', ascending' : ', descending') : '')">
+      Table Name
+      @if (sortKey() === 'tableName') { <span class="tsg__sort-icon" aria-hidden="true">{{ sortAsc() ? '↑' : '↓' }}</span> }
+    </button>
+    <button class="tsg__th tsg__th--rows" (click)="sort('rowCount')" [attr.aria-label]="'Sort by Rows' + (sortKey() === 'rowCount' ? (sortAsc() ? ', ascending' : ', descending') : '')">
+      Rows
+      @if (sortKey() === 'rowCount') { <span class="tsg__sort-icon" aria-hidden="true">{{ sortAsc() ? '↑' : '↓' }}</span> }
+    </button>
+    <button class="tsg__th tsg__th--status" (click)="sort('status')" [attr.aria-label]="'Sort by Status' + (sortKey() === 'status' ? (sortAsc() ? ', ascending' : ', descending') : '')">
+      Status
+      @if (sortKey() === 'status') { <span class="tsg__sort-icon" aria-hidden="true">{{ sortAsc() ? '↑' : '↓' }}</span> }
+    </button>
+    <span class="tsg__th tsg__th--updated">Last Updated</span>
+  </div>
+
+  <!-- Virtual scroll body -->
+  <cdk-virtual-scroll-viewport class="tsg__viewport" itemSize="44">
+    @if (rows().length === 0) {
+      @if (isAnalyzing()) {
+        <div class="tsg__empty tsg__empty--analyzing" role="status" aria-live="polite">
+          <app-spinner size="sm" />
+          <span>Extracting tables from SQL Server — this may take up to a minute&hellip;</span>
+        </div>
+      } @else {
+        <div class="tsg__empty">No tables found. Run schema analysis to populate.</div>
+      }
+    } @else {
+      <div
+        *cdkVirtualFor="let row of rows(); trackBy: trackByTable"
+        class="tsg__row"
+        [class.tsg__row--error]="isError(row)"
+        [class.tsg__row--pulse]="isPulsing(row.tableName)"
+        role="button"
+        tabindex="0"
+        (click)="onRowClick(row, $event)"
+        (keydown.enter)="onRowClick(row, $event)"
+        [attr.aria-label]="row.tableName + ': ' + row.status"
+      >
+        <span class="tsg__cell tsg__cell--name">{{ row.tableName }}</span>
+        <span class="tsg__cell tsg__cell--rows">{{ row.rowCount | number }}</span>
+        <span class="tsg__cell tsg__cell--status">
+          <app-status-badge
+            [status]="$any(row.status)"
+            [progress]="isMigrating(row) ? (row.progress ?? null) : null"
+          />
+        </span>
+        <span class="tsg__cell tsg__cell--updated">{{ row.lastUpdated | date:'shortTime' }}</span>
+      </div>
+    }
+  </cdk-virtual-scroll-viewport>
+</div>
+
+<!-- Detail sheet -->
+@if (detailSheetOpen()) {
+  <div class="tsg__backdrop" (click)="closeDetailSheet()" aria-hidden="true"></div>
+  <aside class="tsg__sheet" role="dialog" aria-label="Table detail" (keydown.escape)="closeDetailSheet()">
+    <button #sheetClose class="tsg__sheet-close" (click)="closeDetailSheet()" aria-label="Close detail panel">✕</button>
+    @if (selectedRow(); as row) {
+      <h2 class="tsg__sheet-title">{{ row.tableName }}</h2>
+      <dl class="tsg__sheet-meta">
+        <dt>Status</dt><dd>{{ row.status }}</dd>
+        <dt>Estimated Rows</dt><dd>{{ row.rowCount | number }}</dd>
+        @if (row.progress != null) {
+          <dt>Progress</dt><dd>{{ row.progress }}%</dd>
+        }
+      </dl>
+    }
+  </aside>
+}

@@ -1,0 +1,17 @@
+# Claude Code local settings
+.claude/settings.local.json
+
+# OS
+.DS_Store
+Thumbs.db
+
+# IDE
+.vscode/settings.json
+.idea/
+.gemini/
+.agent/
+
+# Secrets
+# *.env
+.env.local
+

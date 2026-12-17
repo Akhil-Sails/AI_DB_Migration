@@ -1,0 +1,181 @@
+.pipeline-stages {
+  background: var(--glass-bg);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border-bottom: 1px solid var(--glass-border);
+  padding: 10px 20px;
+  position: sticky;
+  top: 0;
+  z-index: 100;
+
+  &__list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+
+    &::-webkit-scrollbar { display: none; }
+  }
+
+  // Connector arrow between items
+  &__item {
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+
+    // connector arrow after each pill (except the last)
+    &:not(:last-child)::after {
+      content: '\2192';
+      display: block;
+      font-size: 13px;
+      line-height: 1;
+      color: var(--color-border-subtle);
+      flex-shrink: 0;
+      transition: color var(--transition-smooth);
+    }
+
+    &--completed:not(:last-child)::after {
+      color: rgba(var(--color-accent-rgb), 0.6);
+    }
+
+    &--active .pipeline-stages__pill {
+      background: var(--gradient-accent);
+      border-color: transparent;
+      color: #fff;
+      font-weight: 600;
+      box-shadow: var(--shadow-glow-accent);
+      transform: scale(1.04);
+      animation: stage-pulse 2s ease-in-out infinite;
+
+      @media (prefers-reduced-motion: reduce) {
+        animation: none;
+        transform: none;
+      }
+    }
+
+    &--completed .pipeline-stages__pill {
+      color: var(--color-accent-text);
+      border-color: rgba(var(--color-accent-rgb), 0.3);
+      background: var(--color-accent-subtle);
+      cursor: pointer;
+
+      &:hover {
+        border-color: var(--color-accent);
+        box-shadow: var(--shadow-glow-accent);
+      }
+    }
+
+    &--pending .pipeline-stages__pill {
+      color: var(--color-text-muted);
+      border-color: var(--color-border-subtle);
+      cursor: default;
+      opacity: 0.45;
+    }
+  }
+
+  &__pill {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 4px 10px;
+    border: 1px solid var(--color-border);
+    border-radius: 999px;
+    background: transparent;
+    font-size: 11px;
+    letter-spacing: 0.01em;
+    white-space: nowrap;
+    transition: background var(--transition-smooth),
+                border-color var(--transition-smooth),
+                box-shadow var(--transition-smooth),
+                transform var(--transition-smooth),
+                color var(--transition-smooth);
+
+    &:disabled { pointer-events: none; }
+  }
+
+  &__check {
+    font-size: 9px;
+    line-height: 1;
+  }
+
+  &__live-region {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+
+  &__backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.55);
+    backdrop-filter: blur(2px);
+    z-index: 200;
+  }
+
+  &__sheet {
+    position: fixed;
+    right: 0;
+    top: 0;
+    bottom: 0;
+    width: 360px;
+    background: var(--color-surface-elevated);
+    border-left: 1px solid var(--color-border);
+    box-shadow: var(--shadow-overlay);
+    z-index: 201;
+    padding: 24px 20px;
+    animation: sheet-slide-in 300ms var(--transition-smooth);
+
+    @media (prefers-reduced-motion: reduce) { animation: none; }
+  }
+
+  &__sheet-close {
+    position: absolute;
+    top: 14px;
+    right: 14px;
+    background: none;
+    border: none;
+    color: var(--color-text-muted);
+    font-size: 16px;
+    cursor: pointer;
+    padding: 4px 8px;
+    border-radius: 6px;
+    transition: background var(--transition-base), color var(--transition-base);
+
+    &:hover {
+      background: var(--color-surface);
+      color: var(--color-text-primary);
+    }
+  }
+
+  &__sheet-title {
+    font-size: 14px;
+    font-weight: 600;
+    margin: 0 0 12px;
+    color: var(--color-text-primary);
+  }
+
+  &__sheet-body {
+    font-size: 13px;
+    color: var(--color-text-secondary);
+    line-height: 1.6;
+  }
+}
+
+@keyframes stage-pulse {
+  0%, 100% { box-shadow: var(--shadow-glow-accent); }
+  50%       { box-shadow: 0 0 0 6px rgba(var(--color-accent-rgb), 0); }
+}
+
+@keyframes sheet-slide-in {
+  from { transform: translateX(100%); opacity: 0; }
+  to   { transform: translateX(0);    opacity: 1; }
+}

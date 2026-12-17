@@ -1,0 +1,5 @@
+<span
+  class="badge"
+  [style.--badge-color]="colorVar()"
+  [attr.data-status]="status()"
+>{{ label() }}@if (status() === 'analyzing') {<span class="dots" aria-hidden="true"></span>}</span>

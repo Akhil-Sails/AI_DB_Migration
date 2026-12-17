@@ -1,0 +1,73 @@
+<div class="triage-layout">
+  <div class="triage-header">
+    <h2><i class="ph ph-shield-warning"></i> Data Quality Triage</h2>
+    <p>AI-powered analysis of records that failed migration due to data quality issues.</p>
+  </div>
+
+  <div class="triage-content">
+    <div class="queue-pane">
+      @if (loading()) {
+        <div class="loading-state">
+          <i class="ph ph-circle-notch spin"></i>
+          <p>Loading triaged issues...</p>
+        </div>
+      } @else if (error()) {
+        <div class="error-state">
+          <i class="ph ph-warning"></i>
+          <p>{{ error() }}</p>
+          <button class="btn-retry" (click)="loadIssues()">Retry</button>
+        </div>
+      } @else if (issues().length === 0) {
+        <div class="empty-state">
+          <i class="ph ph-check-circle"></i>
+          <p>No data quality issues found!</p>
+        </div>
+      } @else {
+        <div class="issue-list">
+          @for (issue of issues(); track issue.id) {
+            <div 
+              class="issue-card" 
+              [class.selected]="selectedIssue()?.id === issue.id"
+              (click)="selectIssue(issue)"
+            >
+              <div class="card-header">
+                <span class="card-title">{{ issue.message.split(':')[0] }}</span>
+                <span class="card-time">{{ issue.created_at | date:'short' }}</span>
+              </div>
+              <div class="card-body">
+                <p>{{ issue.message.split(':').slice(1).join(':').trim() || issue.message }}</p>
+              </div>
+            </div>
+          }
+        </div>
+      }
+    </div>
+
+    <div class="details-pane">
+      @if (selectedIssue()) {
+        <div class="details-card">
+          <h3>AI Analysis</h3>
+          <div class="analysis-box">
+            <p>{{ selectedIssue()!.message }}</p>
+          </div>
+          
+          <h3>Raw Elasticsearch Errors (Sample)</h3>
+          @if (selectedIssue()!.parsedDetails) {
+            <div class="stats-bar">
+              <span class="stat">Table: <strong>{{ selectedIssue()!.parsedDetails.table_name }}</strong></span>
+              <span class="stat">Total Failures: <strong>{{ selectedIssue()!.parsedDetails.total_failures }}</strong></span>
+            </div>
+            <pre class="json-viewer">{{ selectedIssue()!.parsedDetails.sample | json }}</pre>
+          } @else {
+            <pre class="json-viewer">{{ selectedIssue()!.technical_details }}</pre>
+          }
+        </div>
+      } @else {
+        <div class="empty-editor">
+          <i class="ph ph-magnifying-glass"></i>
+          <p>Select an issue from the queue to view details and suggested fixes.</p>
+        </div>
+      }
+    </div>
+  </div>
+</div>

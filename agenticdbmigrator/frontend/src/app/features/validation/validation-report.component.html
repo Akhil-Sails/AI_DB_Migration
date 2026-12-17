@@ -1,0 +1,91 @@
+<div class="vr">
+  @if (loading()) {
+    <div class="vr__empty" role="status">Loading validation report…</div>
+  } @else if (error()) {
+    <div class="vr__empty" role="status">{{ error() }}</div>
+  } @else if (report(); as report) {
+    <!-- Migration summary strip -->
+    @if (migrationSummary(); as summary) {
+      <div class="vr__migration-summary">
+        <span>{{ summary.tablesComplete }} of {{ summary.tablesTotal }} tables complete</span>
+        <span>·</span>
+        <span>{{ summary.rowsMigrated }} rows migrated</span>
+      </div>
+    }
+
+    <!-- Summary bar -->
+    <div class="vr__summary">
+      <span
+        class="vr__badge"
+        [class.vr__badge--pass]="report.overallPass"
+        [class.vr__badge--fail]="!report.overallPass"
+      >
+        {{ report.overallPass ? '✓ All Passed' : '✗ ' + report.indexesFailed + ' Failed' }}
+      </span>
+      <span class="vr__stat">{{ report.totalIndexes }} indexes · {{ report.totalRowsValidated }} rows</span>
+      <span class="vr__stat">Spot-check sample size: {{ report.spotCheckSampleSize }}</span>
+
+      <div class="vr__exports">
+        <button class="vr__export-btn" type="button" (click)="onExport('json')">Export JSON</button>
+        <button class="vr__export-btn" type="button" (click)="onExport('pdf')">Export PDF</button>
+      </div>
+    </div>
+
+    <!-- Per-index accordion -->
+    @if (report.results.length === 0) {
+      <div class="vr__empty" role="status">No indexes were validated.</div>
+    } @else {
+      <cdk-accordion class="vr__accordion">
+        @for (result of report.results; track result.indexName) {
+          <cdk-accordion-item #item="cdkAccordionItem" class="vr__item">
+            <div
+              class="vr__item-header"
+              role="button"
+              tabindex="0"
+              [attr.aria-expanded]="item.expanded"
+              (click)="item.toggle()"
+              (keydown.enter)="item.toggle()"
+              (keydown.space)="item.toggle()"
+            >
+              <span class="vr__caret">{{ item.expanded ? '▼' : '▶' }}</span>
+              <span class="vr__index-name">{{ result.indexName }}</span>
+              <span
+                class="vr__badge"
+                [class.vr__badge--pass]="resultStatus(result) === 'pass'"
+                [class.vr__badge--fail]="resultStatus(result) === 'fail'"
+              >
+                {{ resultStatus(result) === 'pass' ? '✓ Passed' : '✗ Failed' }}
+              </span>
+            </div>
+
+            @if (item.expanded) {
+              <div class="vr__item-body">
+                <p class="vr__source-tables">Source tables: {{ result.sourceTables.join(', ') }}</p>
+                <div class="vr__counts">
+                  <span>SQL rows: {{ result.sqlRowCount }}</span>
+                  <span>ES docs: {{ result.esDocCount }}</span>
+                  <span>Count match: {{ result.countMatch ? 'Yes' : 'No' }}</span>
+                  <span>Spot-check: {{ result.spotCheckPassed }}/{{ result.spotCheckTotal }} passed</span>
+                </div>
+
+                @if (resultStatus(result) === 'fail') {
+                  <p class="vr__reason">{{ failureReason(result) }}</p>
+                }
+
+                @if (result.discrepancies.length > 0) {
+                  <ul class="vr__discrepancies" role="list">
+                    @for (d of result.discrepancies; track $index) {
+                      <li class="vr__discrepancy" role="listitem">
+                        pk={{ d.pk }} field={{ d.field }} sql={{ d.sql_value }} es={{ d.es_value }}
+                      </li>
+                    }
+                  </ul>
+                }
+              </div>
+            }
+          </cdk-accordion-item>
+        }
+      </cdk-accordion>
+    }
+  }
+</div>

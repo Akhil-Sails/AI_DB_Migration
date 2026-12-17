@@ -1,0 +1,65 @@
+<div class="field-editor">
+  @if (displayRows().length) {
+    <div class="field-tree">
+      @for (row of displayRows(); track row.path) {
+        <div class="field-row">
+          <span class="field-row-indent" [style.width.px]="row.depth * 20"></span>
+
+          @if (isExpandable(row.node.type)) {
+            <button
+              type="button"
+              class="btn-expand"
+              (click)="toggleExpand(row.node.id)"
+              [attr.aria-label]="(row.node.expanded ? 'Collapse ' : 'Expand ') + (row.node.name || 'field')"
+            >{{ row.node.expanded ? '▾' : '▸' }}</button>
+          } @else {
+            <span class="btn-expand-placeholder"></span>
+          }
+
+          <input
+            type="text"
+            class="field-name-input"
+            [ngModel]="row.node.name"
+            (ngModelChange)="updateName(row.node.id, $event)"
+            placeholder="field_name"
+            [attr.aria-label]="'Name for field at depth ' + row.depth"
+          />
+          <select
+            class="field-type-select"
+            [ngModel]="row.node.type"
+            (ngModelChange)="updateType(row.node.id, $event)"
+            [attr.aria-label]="'Type for ' + (row.node.name || 'field')"
+          >
+            @for (type of typeOptions; track type) {
+              <option [value]="type">{{ type }}</option>
+            }
+          </select>
+
+          @if (isExpandable(row.node.type)) {
+            <button
+              type="button"
+              class="btn-add-child"
+              (click)="addChildField(row.node.id)"
+              [attr.aria-label]="'Add sub-field inside ' + (row.node.name || 'object')"
+              title="Add sub-field"
+            >+ sub</button>
+          }
+
+          <button
+            type="button"
+            class="btn-remove-row"
+            (click)="removeField(row.node.id)"
+            [attr.aria-label]="'Remove ' + (row.node.name || 'field')"
+          >✕</button>
+        </div>
+      }
+    </div>
+  }
+
+  <button type="button" class="btn-add-row" (click)="addRoot()">+ Add Field</button>
+
+  <div class="field-editor-actions">
+    <button type="button" class="btn-secondary" (click)="onCancel()">Cancel</button>
+    <button type="button" class="btn-primary" (click)="apply()" [disabled]="!canApply()">Apply Changes</button>
+  </div>
+</div>

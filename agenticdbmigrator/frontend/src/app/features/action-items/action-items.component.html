@@ -1,0 +1,76 @@
+<div class="ai">
+  <!-- Live region for new action item announcements -->
+  <div role="status" aria-live="polite" aria-atomic="true" class="ai__live-region">{{ newItemAnnouncement() }}</div>
+
+  <!-- Role toggle -->
+  <div class="ai__toolbar" role="group" aria-label="Role filter">
+    <button
+      class="ai__role-btn"
+      [class.ai__role-btn--active]="role() === 'developer'"
+      (click)="setRole('developer')"
+      aria-pressed="{{ role() === 'developer' }}"
+    >Developer</button>
+    <button
+      class="ai__role-btn"
+      [class.ai__role-btn--active]="role() === 'tech_lead'"
+      (click)="setRole('tech_lead')"
+      aria-pressed="{{ role() === 'tech_lead' }}"
+    >Tech Lead</button>
+    @if (pendingCount() > 0) {
+      <span class="ai__pending-badge" aria-label="{{ pendingCount() }} pending">{{ pendingCount() }}</span>
+    }
+  </div>
+
+  <!-- Active items list -->
+  @if (activeItems().length === 0 && resolvedItems().length === 0) {
+    <div class="ai__empty" role="status">No action items yet.</div>
+  } @else {
+    <ul class="ai__list" role="list">
+      @for (item of activeItems(); track item.id) {
+        <li class="ai__item" role="listitem">
+          <div class="ai__item-header">
+            <span class="ai__badge {{ statusClass(item.status) }}">
+              {{ statusLabel(item.status) }}
+            </span>
+            @if (item.tableName) {
+              <code class="ai__table-ref">{{ item.tableName }}</code>
+            }
+            <span class="ai__role-chip">{{ item.role === 'developer' ? 'Dev' : 'TL' }}</span>
+          </div>
+          <p class="ai__description">{{ item.description }}</p>
+          <span class="ai__meta">Stage: {{ item.stage }} · {{ item.createdAt | date:'shortTime' }}</span>
+        </li>
+      }
+    </ul>
+
+    <!-- Resolved section (collapsed by default) -->
+    @if (resolvedItems().length > 0) {
+      <div class="ai__resolved-section">
+        <button
+          class="ai__resolved-toggle"
+          type="button"
+          (click)="showResolved.set(!showResolved())"
+          [attr.aria-expanded]="showResolved()"
+        >
+          {{ resolvedItems().length }} resolved item{{ resolvedItems().length === 1 ? '' : 's' }}
+          {{ showResolved() ? '▲' : '▼' }}
+        </button>
+        @if (showResolved()) {
+          <ul class="ai__list ai__list--resolved" role="list">
+            @for (item of resolvedItems(); track item.id) {
+              <li class="ai__item ai__item--resolved" role="listitem">
+                <div class="ai__item-header">
+                  <span class="ai__badge ai__badge--resolved">Resolved</span>
+                  @if (item.tableName) {
+                    <code class="ai__table-ref">{{ item.tableName }}</code>
+                  }
+                </div>
+                <p class="ai__description">{{ item.description }}</p>
+              </li>
+            }
+          </ul>
+        }
+      </div>
+    }
+  }
+</div>

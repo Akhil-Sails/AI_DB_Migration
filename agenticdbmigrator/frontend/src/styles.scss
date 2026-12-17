@@ -1,0 +1,407 @@
+/* Tailwind CSS v4 */
+@import "tailwindcss";
+
+/*
+ * Design Tokens (DESIGN.md — updated 2026-06-18)
+ *
+ * Declared on :root so they are consumed via plain var(--token) in component
+ * SCSS. Tailwind v4 tree-shakes @theme variables not referenced by a generated
+ * utility class, so these live outside @theme.
+ */
+:root {
+  /* ── Surfaces (light) ── */
+  --color-background:       #F4F4F5;
+  --color-surface:          #FFFFFF;
+  --color-surface-elevated: #FAFAFA;
+  --color-surface-raised:   #FFFFFF;
+  --color-surface-hover:    #F1F5F9;
+
+  /* ── Borders ── */
+  --color-border:           #E2E8F0;
+  --color-border-subtle:    #F1F5F9;
+
+  /* ── Text ── */
+  --color-text-primary:     #0F172A;
+  --color-text-secondary:   #64748B;
+  --color-text-muted:       #94A3B8;
+
+  /* ── Accent — Trustworthy SaaS Blue ── */
+  --color-accent:           #2563EB;
+  --color-accent-rgb:       37 99 235;
+  --color-accent-hover:     #1D4ED8;
+  --color-accent-subtle:    #EFF6FF;
+  --color-accent-text:      #2563EB;
+
+  /* ── Status ── */
+  --color-success:          #059669;
+  --color-success-subtle:   #ECFDF5;
+  --color-success-border:   #A7F3D0;
+  --color-warning:          #D97706;
+  --color-warning-subtle:   #FFFBEB;
+  --color-warning-border:   #FDE68A;
+  --color-danger:           #DC2626;
+  --color-danger-subtle:    #FEF2F2;
+  --color-danger-border:    #FECACA;
+  --color-info:             #2563EB;
+  --color-info-subtle:      #EFF6FF;
+  --color-info-border:      #BFDBFE;
+
+  /* ── Confidence ── */
+  --color-confidence-high:  #059669;
+  --color-confidence-med:   #D97706;
+  --color-confidence-low:   #DC2626;
+
+  /* ── Gradients (light) ── */
+  --gradient-accent:        linear-gradient(135deg, #2563EB 0%, #3B82F6 100%);
+  --gradient-accent-subtle: linear-gradient(135deg, rgba(37,99,235,0.10) 0%, rgba(59,130,246,0.06) 100%);
+  --gradient-surface:       linear-gradient(180deg, #FFFFFF 0%, #FAFAFA 100%);
+
+  /* ── Glass (light) ── */
+  --glass-bg:               rgba(255, 255, 255, 0.80);
+  --glass-border:           rgba(226, 232, 240, 0.60);
+
+  /* ── NEW: radius scale ── */
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-xl: 16px;
+
+  /* ── Shadows ── */
+  --shadow-sm:              0 1px 2px 0 rgba(0,0,0,0.05);
+  --shadow-md:              0 4px 6px -1px rgba(0,0,0,0.05), 0 2px 4px -1px rgba(0,0,0,0.03);
+  --shadow-lg:              0 10px 15px -3px rgba(0,0,0,0.05), 0 4px 6px -2px rgba(0,0,0,0.025);
+  
+  --shadow-card:            var(--shadow-md);
+  --shadow-overlay:         var(--shadow-lg);
+  --shadow-glow-accent:     0 0 0 3px rgba(37,99,235,0.20), 0 4px 16px rgba(37,99,235,0.15);
+  --shadow-glow-success:    0 0 0 3px rgba(5,150,105,0.20);
+  --shadow-glow-danger:     0 0 0 3px rgba(220,38,38,0.20);
+
+  /* ── Premium: Transitions ───────────────────────────────────────────────── */
+  --transition-base:        150ms cubic-bezier(0.4, 0, 0.2, 1);
+  --transition-smooth:      300ms cubic-bezier(0.4, 0, 0.2, 1);
+  --transition-enter:       200ms cubic-bezier(0, 0, 0.2, 1);
+
+  /* ── Typography (add heading face) ── */
+  --font-heading: "Outfit", system-ui, sans-serif;
+  --font-ui:      "Inter", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono:    "JetBrains Mono", "Fira Code", "Cascadia Code", ui-monospace, monospace;
+
+  /* ── Spacing (rail grows 56 → 72) ── */
+  --spacing-progress-bar-height: 48px;
+  --spacing-sidebar-width:       72px;
+  --spacing-pipeline-bar-height: 50px;
+}
+
+/* ── Global Base ─────────────────────────────────────────────────────────── */
+*, *::before, *::after {
+  box-sizing: border-box;
+}
+
+html, body {
+  margin: 0;
+  padding: 0;
+  min-height: 100vh;
+  background-color: var(--color-background);
+  color: var(--color-text-primary);
+  font-family: var(--font-ui);
+  font-size: 14px;
+  line-height: 1.6;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+h1, h2, h3 {
+  font-family: var(--font-heading);
+  letter-spacing: -0.02em;
+}
+
+/* ── Mesh Backdrop Utility ──────────────────────────────────────────────── */
+.bg-mesh {
+  background-image: 
+    radial-gradient(at 40% 20%, hsla(226,100%,74%,0.08) 0px, transparent 50%),
+    radial-gradient(at 80% 0%, hsla(189,100%,56%,0.08) 0px, transparent 50%),
+    radial-gradient(at 0% 50%, hsla(355,100%,93%,0.08) 0px, transparent 50%);
+  background-color: var(--color-background);
+}
+
+/* ── Custom Scrollbars ──────────────────────────────────────────────────── */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: var(--color-background);
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--color-border);
+  border-radius: 4px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--color-text-muted);
+}
+
+/* ── Monospace data fields ──────────────────────────────────────────────── */
+.mono {
+  font-family: var(--font-mono);
+  font-size: 13px;
+}
+
+/* ── Agent-generated content container ─────────────────────────────────── */
+.agent-content-marker {
+  border-left: 3px solid var(--color-info);
+  background: var(--color-info-subtle);
+  padding: 12px 16px;
+  border-radius: 0 6px 6px 0;
+  color: var(--color-text-secondary);
+}
+
+/* ── Animated ellipsis ──────────────────────────────────────────────────── */
+.dots::after {
+  content: '.';
+  display: inline-block;
+  width: 1em;
+  text-align: left;
+  animation: dots 1.5s infinite;
+}
+
+@keyframes dots {
+  0%   { content: '.'; }
+  33%  { content: '..'; }
+  66%  { content: '...'; }
+  100% { content: '.'; }
+}
+
+/* ── Focus ring — WCAG 2.2 AA with glow ────────────────────────────────── */
+:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+  box-shadow: var(--shadow-glow-accent);
+}
+
+/* ── Reduced motion ─────────────────────────────────────────────────────── */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+
+  /* View Transitions API pseudo-elements aren't matched by `*`; the router's
+     withViewTransitions() cross-fade must be disabled explicitly. */
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
+  }
+}
+
+/* ── Premium: Card base utility ────────────────────────────────────────── */
+.card {
+  background: var(--glass-bg);
+  backdrop-filter: blur(12px);
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  box-shadow: var(--shadow-card);
+  transition: border-color var(--transition-smooth), box-shadow var(--transition-smooth);
+
+  &:hover {
+    border-color: var(--color-accent);
+    box-shadow: var(--shadow-glow-accent);
+  }
+}
+
+/* ── Premium: Button utilities ─────────────────────────────────────────── */
+.btn-primary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 16px;
+  background: var(--color-accent);
+  color: #fff;
+  border: none;
+  border-radius: 6px;
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background var(--transition-base), box-shadow var(--transition-base);
+
+  &:hover:not(:disabled) {
+    background: var(--gradient-accent);
+    box-shadow: var(--shadow-glow-accent);
+  }
+
+  &:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+  }
+}
+
+.btn-secondary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 16px;
+  background: transparent;
+  color: var(--color-text-primary);
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background var(--transition-base), border-color var(--transition-base);
+
+  &:hover:not(:disabled) {
+    background: var(--color-surface-elevated);
+    border-color: var(--color-text-secondary);
+  }
+
+  &:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+  }
+}
+
+.btn-ghost {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 12px;
+  background: transparent;
+  color: var(--color-text-secondary);
+  border: none;
+  border-radius: 6px;
+  font-size: 14px;
+  cursor: pointer;
+  transition: background var(--transition-base), color var(--transition-base);
+
+  &:hover:not(:disabled) {
+    background: var(--color-surface-elevated);
+    color: var(--color-text-primary);
+  }
+}
+
+.btn-danger {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 16px;
+  background: transparent;
+  color: var(--color-danger);
+  border: 1px solid var(--color-danger-border);
+  border-radius: 6px;
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background var(--transition-base), box-shadow var(--transition-base);
+
+  &:hover:not(:disabled) {
+    background: var(--color-danger-subtle);
+    box-shadow: var(--shadow-glow-danger);
+  }
+
+  &:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+  }
+}
+
+/* ── Premium: Badge utilities ──────────────────────────────────────────── */
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 500;
+  white-space: nowrap;
+
+  &--success {
+    background: var(--color-success-subtle);
+    color: var(--color-success);
+    border: 1px solid var(--color-success-border);
+  }
+
+  &--warning {
+    background: var(--color-warning-subtle);
+    color: var(--color-warning);
+    border: 1px solid var(--color-warning-border);
+  }
+
+  &--danger {
+    background: var(--color-danger-subtle);
+    color: var(--color-danger);
+    border: 1px solid var(--color-danger-border);
+  }
+
+  &--accent {
+    background: var(--color-accent-subtle);
+    color: var(--color-accent-text);
+    border: 1px solid rgba(99,102,241,0.25);
+  }
+
+  &--muted {
+    background: rgba(48,54,61,0.6);
+    color: var(--color-text-secondary);
+    border: 1px solid var(--color-border-subtle);
+  }
+
+  &--info {
+    background: var(--color-info-subtle);
+    color: var(--color-info);
+    border: 1px solid var(--color-info-border);
+  }
+}
+
+/* ── Premium: Modal chrome (overlay + header/body shell) ───────────────── */
+.modal-overlay {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(15, 23, 42, 0.55);
+  z-index: 1000;
+}
+
+.modal-dialog__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--color-border);
+  background: var(--color-surface-elevated);
+  flex-shrink: 0;
+
+  h2 {
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--color-text-primary);
+    margin: 0;
+  }
+}
+
+.modal-dialog__body {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* ── Slide-in animation ─────────────────────────────────────────────────── */
+@keyframes slide-in-up {
+  from { transform: translateY(8px); opacity: 0; }
+  to   { transform: translateY(0);   opacity: 1; }
+}
+
+@keyframes slide-in-right {
+  from { transform: translateX(16px); opacity: 0; }
+  to   { transform: translateX(0);    opacity: 1; }
+}
+
+@keyframes fade-in {
+  from { opacity: 0; }
+  to   { opacity: 1; }
+}

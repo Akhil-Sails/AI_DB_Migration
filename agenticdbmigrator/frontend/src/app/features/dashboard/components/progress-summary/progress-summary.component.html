@@ -1,0 +1,96 @@
+@if (visible()) {
+  <div class="progress-summary">
+    <!-- NEW RISK REPORT SECTION -->
+    @if (riskReport(); as reports) {
+      <div class="risk-report-section" style="margin-bottom: 1.5rem;">
+        <h3 class="risk-report-title"><i class="ph ph-warning-circle"></i> Pre-migration Risk Report</h3>
+        
+        <div class="risk-report-cards">
+          @for (report of reports; track report.title) {
+            <div class="risk-card" [class]="'risk-card--' + report.severity">
+              <div class="risk-card__header">
+                <i class="ph" 
+                   [class.ph-warning]="report.severity === 'high'" 
+                   [class.ph-info]="report.severity === 'medium'"
+                   [class.ph-check-circle]="report.severity === 'low'"></i>
+                <span class="risk-card__title">{{ report.title }}</span>
+              </div>
+              <div class="risk-card__message">{{ report.message }}</div>
+            </div>
+          }
+        </div>
+      </div>
+    } @else if (loadingRiskReport()) {
+      <div class="risk-report-section" style="margin-bottom: 1.5rem;">
+        <h3 class="risk-report-title"><i class="ph ph-warning-circle"></i> Pre-migration Risk Report</h3>
+        <div class="risk-report-loading">
+          <span class="spinner"></span> Analyzing approved tables for structural risks...
+        </div>
+      </div>
+    }
+
+    @if (migrationNeverStarted()) {
+      <!-- Migration approved but not yet started -->
+      <div class="progress-summary__start-banner">
+        <span class="progress-summary__start-message">
+          All mappings approved. Ready to migrate data from SQL Server to Elasticsearch.
+        </span>
+        <button type="button" class="btn-primary" (click)="startMigration()">
+          Start Migration
+        </button>
+      </div>
+    } @else {
+      <!-- Migration in progress or paused -->
+      <div class="progress-summary__stats">
+        <span>{{ tablesComplete() }} of {{ tablesTotal() }} tables complete</span>
+        <span class="progress-summary__sep">&middot;</span>
+        <span>{{ displayedRows() | number }} of {{ rowsTotal() | number }} rows</span>
+        <span class="progress-summary__sep">&middot;</span>
+        <span>{{ eta() }} remaining</span>
+      </div>
+
+      <div class="progress-summary__actions">
+        @if (isPaused()) {
+          <button type="button" class="btn-secondary" (click)="resume()">Resume Migration</button>
+        } @else {
+          <div class="progress-summary__pause">
+            <button type="button" class="btn-secondary" (click)="togglePausePopover()">Pause</button>
+            @if (pausePopoverOpen()) {
+              <div class="progress-summary__popover" role="dialog" aria-label="Pause migration">
+                <p>Migration will pause after the current batch completes.</p>
+                <div class="progress-summary__popover-actions">
+                  <button type="button" class="btn-secondary" (click)="closePausePopover()">Cancel</button>
+                  <button type="button" class="btn-primary" (click)="confirmPause()">Pause after batch</button>
+                </div>
+              </div>
+            }
+          </div>
+        }
+        <button type="button" class="btn-danger" (click)="openStopModal()">Stop</button>
+      </div>
+    }
+  </div>
+
+  @if (stopModalOpen()) {
+    <div class="modal-overlay">
+      <div
+        #stopDialog
+        class="modal-dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="stop-migration-title"
+        tabindex="-1"
+        (keydown)="onStopDialogKeydown($event)"
+      >
+        <h2 id="stop-migration-title">Stop Migration?</h2>
+        <p>
+          Your progress is saved. You can resume from where you left off.
+        </p>
+        <div class="modal-actions">
+          <button type="button" class="btn-secondary" (click)="keepRunning()">Keep Running</button>
+          <button type="button" class="btn-danger" (click)="confirmStop()">Stop Migration</button>
+        </div>
+      </div>
+    </div>
+  }
+}

@@ -1,0 +1,122 @@
+<div class="er-diagram">
+  <!-- Toolbar -->
+  <div class="er-diagram__toolbar">
+    <span class="er-diagram__title">ER Diagram</span>
+    @if (expandedClusterId() !== null) {
+      <button class="er-diagram__export-btn" (click)="collapseToClusterView()" aria-label="Back to cluster overview">
+        ← Clusters
+      </button>
+    }
+    <div class="er-diagram__exports">
+      <div class="er-diagram__layers">
+        <label>
+          <input type="radio" name="layer" [checked]="layerMode() === 'schema'" (change)="layerMode.set('schema')" />
+          Schema Only
+        </label>
+        <label>
+          <input type="radio" name="layer" [checked]="layerMode() === 'implied'" (change)="layerMode.set('implied')" />
+          Implied Only
+        </label>
+        <label>
+          <input type="radio" name="layer" [checked]="layerMode() === 'both'" (change)="layerMode.set('both')" />
+          Both
+        </label>
+      </div>
+      <button class="er-diagram__export-btn er-diagram__fit-btn" (click)="zoomToFit()" aria-label="Fit diagram to view" title="Fit to view">⊡ Fit</button>
+      <button class="er-diagram__export-btn" (click)="onExport('svg')" aria-label="Export SVG">SVG</button>
+      <button class="er-diagram__export-btn" (click)="onExport('png')" aria-label="Export PNG">PNG</button>
+      <button class="er-diagram__export-btn" (click)="onExport('html')" aria-label="Export HTML">HTML</button>
+    </div>
+  </div>
+
+  <!-- Canvas -->
+  <div class="er-diagram__canvas-wrap">
+    @if (isLoading()) {
+      <div class="er-diagram__skeleton" aria-busy="true" aria-label="Loading ER diagram">
+        @for (_ of [1,2,3,4,5]; track $index) {
+          <div class="er-diagram__skeleton-node"></div>
+        }
+      </div>
+    }
+    <svg
+      #svgContainer
+      class="er-diagram__svg"
+      role="img"
+      aria-label="Entity relationship diagram"
+    ></svg>
+
+    <!-- Legend -->
+    <div class="er-diagram__legend" aria-hidden="true">
+      <div class="er-diagram__legend-section">
+        <span class="er-diagram__legend-title">Node Status</span>
+        <div class="er-diagram__legend-item">
+          <span class="er-diagram__legend-dot" style="background:#16A34A"></span>Migrated
+        </div>
+        <div class="er-diagram__legend-item">
+          <span class="er-diagram__legend-dot" style="background:#6366F1"></span>Migrating
+        </div>
+        <div class="er-diagram__legend-item">
+          <span class="er-diagram__legend-dot" style="background:#D97706"></span>Flagged
+        </div>
+        <div class="er-diagram__legend-item">
+          <span class="er-diagram__legend-dot" style="background:#94A3B8"></span>Eligible
+        </div>
+        <div class="er-diagram__legend-item">
+          <span class="er-diagram__legend-dot" style="background:#CBD5E1"></span>Unanalyzed
+        </div>
+      </div>
+      <div class="er-diagram__legend-divider"></div>
+      <div class="er-diagram__legend-section">
+        <span class="er-diagram__legend-title">Relationships</span>
+        <div class="er-diagram__legend-item">
+          <span class="er-diagram__legend-line er-diagram__legend-line--schema"></span>Schema FK
+        </div>
+        <div class="er-diagram__legend-item">
+          <span class="er-diagram__legend-line er-diagram__legend-line--high"></span>Implied (High)
+        </div>
+        <div class="er-diagram__legend-item">
+          <span class="er-diagram__legend-line er-diagram__legend-line--medium"></span>Implied (Med)
+        </div>
+        <div class="er-diagram__legend-item">
+          <span class="er-diagram__legend-line er-diagram__legend-line--low"></span>Implied (Low)
+        </div>
+        <div class="er-diagram__legend-item">
+          <span class="er-diagram__legend-line er-diagram__legend-line--conflict"></span>Conflict
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Tooltip -->
+  @if (tooltipVisible()) {
+    <div
+      class="er-diagram__tooltip"
+      [style.left.px]="tooltipX()"
+      [style.top.px]="tooltipY()"
+      aria-hidden="true"
+    >
+      <strong>{{ tooltipNode()?.label }}</strong>
+      <span>Rows: {{ tooltipNode()?.row_count | number }}</span>
+      <span>Status: {{ tooltipNode()?.status }}</span>
+    </div>
+  }
+
+  <!-- Detail Sheet -->
+  @if (detailSheetOpen()) {
+    <div
+      class="er-diagram__sheet-backdrop"
+      (click)="closeDetailSheet()"
+      aria-hidden="true"
+    ></div>
+    <aside class="er-diagram__sheet" role="dialog" aria-label="Table detail" (keydown.escape)="closeDetailSheet()">
+      <button #sheetClose class="er-diagram__sheet-close" (click)="closeDetailSheet()" aria-label="Close detail panel">✕</button>
+      @if (selectedNode(); as node) {
+        <h2 class="er-diagram__sheet-title">{{ node.label }}</h2>
+        <dl class="er-diagram__sheet-meta">
+          <dt>Status</dt><dd>{{ node.status }}</dd>
+          <dt>Estimated Rows</dt><dd>{{ node.row_count | number }}</dd>
+        </dl>
+      }
+    </aside>
+  }
+</div>

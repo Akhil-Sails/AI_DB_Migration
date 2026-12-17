@@ -1,0 +1,88 @@
+<div class="app-shell bg-mesh">
+  <!-- Global live region for screen reader route announcements -->
+  <div role="status" aria-live="polite" aria-atomic="true" class="sr-only">{{ routeAnnouncement() }}</div>
+
+  @if (!isTechLead()) {
+    <nav class="sidebar" aria-label="Developer navigation">
+      <div class="sidebar-top">
+        <div class="sidebar-logo" title="AgenticDBMigrator" aria-label="AgenticDBMigrator">
+          <i class="ph ph-hexagon" style="font-size: 24px; color: var(--color-accent);"></i>
+        </div>
+
+        <div class="sidebar-nav">
+          <a routerLink="/portfolio" routerLinkActive="active" [attr.aria-current]="isCurrentRoute('/portfolio')" class="sidebar-item" title="Projects Portfolio" aria-label="Projects Portfolio">
+            <i class="ph ph-squares-four"></i>
+          </a>
+
+          <a routerLink="/dashboard" routerLinkActive="active" [attr.aria-current]="isCurrentRoute('/dashboard')" class="sidebar-item" title="Command Center" aria-label="Command Center">
+            <i class="ph ph-chart-line-up"></i>
+          </a>
+
+          <a routerLink="/resolution-desk" routerLinkActive="active" [attr.aria-current]="isCurrentRoute('/resolution-desk')" class="sidebar-item" title="Resolution Desk" aria-label="Resolution Desk">
+            <span class="icon-wrapper">
+              <i class="ph ph-check-square-offset"></i>
+              @if (pendingItemCount() > 0) {
+                <span class="nav-badge" aria-label="{{ pendingItemCount() }} pending items">
+                  {{ pendingItemCount() > 9 ? '9+' : pendingItemCount() }}
+                </span>
+              }
+            </span>
+          </a>
+
+          <a routerLink="/llm-telemetry" routerLinkActive="active" [attr.aria-current]="isCurrentRoute('/llm-telemetry')" class="sidebar-item" title="LLM Telemetry" aria-label="LLM Telemetry">
+            <i class="ph ph-chart-bar"></i>
+          </a>
+
+          <a routerLink="/data-quality-triage" routerLinkActive="active" [attr.aria-current]="isCurrentRoute('/data-quality-triage')" class="sidebar-item" title="Data Quality Triage" aria-label="Data Quality Triage">
+            <i class="ph ph-shield-warning"></i>
+          </a>
+
+          <div class="spacer" style="flex: 1"></div>
+
+          <a routerLink="/settings" routerLinkActive="active" [attr.aria-current]="isCurrentRoute('/settings')" class="sidebar-item" title="Settings" aria-label="Settings">
+            <i class="ph ph-gear"></i>
+          </a>
+          
+          <div class="sidebar-item profile-item" title="Profile">
+             <i class="ph ph-user-circle"></i>
+          </div>
+        </div>
+      </div>
+    </nav>
+    
+    <header class="glass-header">
+      <div class="header-left">
+        <h1 class="header-title">{{ activeViewTitle() }}</h1>
+      </div>
+      <div class="header-right">
+        <div class="engine-status" [class.offline]="!isOnline()">
+          <span class="pulse-dot"></span>
+          {{ isOnline() ? 'Engine Online' : 'Reconnecting...' }}
+        </div>
+        <button class="btn-primary" routerLink="/settings">
+          <i class="ph ph-plus"></i> New Migration
+        </button>
+      </div>
+    </header>
+  }
+
+  @if (isTechLead()) {
+    <header class="top-bar" role="banner">
+      <div class="top-bar-brand">
+        <i class="ph ph-hexagon" style="font-size: 20px; color: var(--color-accent);"></i>
+        <span class="top-bar-title">AgenticDBMigrator — Mapping Review</span>
+      </div>
+      <div class="top-bar-right">
+        <span class="top-bar-counts">
+          <span class="badge badge--warning">Pending {{ pendingMappingCount() }}</span>
+          <span class="badge badge--success">Approved {{ approvedMappingCount() }}</span>
+        </span>
+        <span class="top-bar-expiry">Expires when developer closes session</span>
+      </div>
+    </header>
+  }
+
+  <main class="main-content" [class.with-sidebar]="!isTechLead()" [class.with-topbar]="isTechLead()">
+    <router-outlet />
+  </main>
+</div>

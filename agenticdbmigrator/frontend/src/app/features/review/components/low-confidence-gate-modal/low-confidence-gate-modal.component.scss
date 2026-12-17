@@ -1,0 +1,116 @@
+.modal-overlay {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.75);
+  backdrop-filter: blur(12px);
+  z-index: 1000;
+  animation: fade-in var(--transition-enter) both;
+}
+
+.modal-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  width: min(500px, 92vw);
+  padding: 28px;
+  background: var(--glass-bg);
+  backdrop-filter: blur(16px);
+  border: 1px solid var(--color-danger);
+  border-radius: 10px;
+  box-shadow: 0 0 0 1px rgba(248, 81, 73, 0.15), var(--shadow-overlay);
+  color: var(--color-text-primary);
+  animation: slide-in-up var(--transition-enter) both;
+
+  &:focus {
+    outline: none;
+  }
+}
+
+h2 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--color-danger);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.modal-warning-icon {
+  font-size: 20px;
+  line-height: 1;
+}
+
+.modal-index-name {
+  font-size: 13px;
+  color: var(--color-text-secondary);
+
+  code {
+    color: var(--color-text-primary);
+    background: var(--color-surface-elevated);
+    padding: 1px 6px;
+    border-radius: 4px;
+    border: 1px solid var(--color-border-subtle);
+  }
+}
+
+.agent-label {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--color-info);
+  margin-bottom: 6px;
+}
+
+.agent-text {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--color-text-primary);
+}
+
+.modal-affected {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--color-text-secondary);
+
+  strong {
+    color: var(--color-text-primary);
+  }
+}
+
+label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-text-secondary);
+}
+
+.confirm-input {
+  padding: 8px 12px;
+  background: var(--color-background);
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  color: var(--color-text-primary);
+  font-family: var(--font-mono);
+  font-size: 13px;
+  transition: border-color var(--transition-base);
+
+  &:focus {
+    outline: none;
+    border-color: var(--color-danger);
+    box-shadow: 0 0 0 3px rgba(248, 81, 73, 0.15);
+  }
+}
+
+.modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 4px;
+}
+

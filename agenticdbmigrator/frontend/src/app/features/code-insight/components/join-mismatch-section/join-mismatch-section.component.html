@@ -1,0 +1,88 @@
+<div class="mismatch-section" *ngIf="actionableCount() > 0 || verifiedCount() > 0 || unverifiedCount() > 0">
+  <div class="mismatch-section__summary">
+    <div class="summary-header">
+      <h2 class="summary-title">Join Correctness</h2>
+      <div class="summary-counts" aria-live="polite">
+        <span class="count-pill actionable" *ngIf="actionableCount() > 0">
+          <span aria-hidden="true">⚠</span> {{ actionableCount() }} join{{ actionableCount() === 1 ? '' : 's' }} need{{ actionableCount() === 1 ? 's' : '' }} a decision
+        </span>
+        <span class="count-pill verified" *ngIf="verifiedCount() > 0">
+          <span aria-hidden="true">✓</span> {{ verifiedCount() }} verified
+        </span>
+      </div>
+    </div>
+    
+    <div class="summary-footer">
+      <p class="summary-instructions" *ngIf="actionableCount() > 0">
+        Resolve the {{ actionableCount() }} below before continuing — they change what data migrates.
+      </p>
+      
+      <button 
+        type="button" 
+        class="btn-primary bulk-accept-btn" 
+        *ngIf="canAcceptAll()"
+        (click)="acceptAll()"
+      >
+        Accept all suggested fixes
+      </button>
+    </div>
+  </div>
+
+  <div class="mismatch-section__groups" *ngIf="actionableCount() > 0">
+    @for (group of groups(); track group.name) {
+      <div class="proc-group">
+        <button 
+          type="button" 
+          class="proc-group__header" 
+          (click)="toggleGroup(group)"
+          [attr.aria-expanded]="group.expanded"
+        >
+          <span class="proc-group__icon" aria-hidden="true">
+            {{ group.expanded ? '▾' : '▸' }}
+          </span>
+          <span class="proc-group__name">{{ group.name }}</span>
+          <span class="proc-group__badge" [ngClass]="{'critical': group.worstSeverity === 3}">
+            {{ group.mismatches.length }} finding{{ group.mismatches.length === 1 ? '' : 's' }}
+          </span>
+        </button>
+
+        @if (group.expanded) {
+          <div class="proc-group__content">
+            @for (mismatch of group.mismatches; track mismatch.id) {
+              <app-join-mismatch-card 
+                [mismatch]="mismatch"
+                (decide)="onDecide(mismatch.id, $event)"
+              />
+            }
+          </div>
+        }
+      </div>
+    }
+  </div>
+
+  <div class="mismatch-section__unverified" *ngIf="unverifiedCount() > 0">
+    <button
+      type="button"
+      class="unverified-toggle"
+      (click)="toggleUnverified()"
+      [attr.aria-expanded]="unverifiedExpanded()"
+    >
+      <span class="unverified-toggle__icon" aria-hidden="true">
+        {{ unverifiedExpanded() ? '▾' : '▸' }}
+      </span>
+      {{ unverifiedCount() }} join{{ unverifiedCount() === 1 ? '' : 's' }} couldn't be verified
+      against the reflected schema — not blocking. Click to review.
+    </button>
+
+    @if (unverifiedExpanded()) {
+      <div class="unverified-content">
+        @for (mismatch of unverifiedValidations(); track mismatch.id) {
+          <app-join-mismatch-card
+            [mismatch]="mismatch"
+            (decide)="onDecide(mismatch.id, $event)"
+          />
+        }
+      </div>
+    }
+  </div>
+</div>

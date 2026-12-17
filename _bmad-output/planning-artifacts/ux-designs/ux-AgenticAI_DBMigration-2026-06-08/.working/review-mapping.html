@@ -1,0 +1,436 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=1280">
+<title>AgenticDBMigrator — Mapping Review (Tech Lead)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg: #0D1117;
+    --surface: #161B22;
+    --surface-elevated: #1C2128;
+    --border: #30363D;
+    --border-subtle: #21262D;
+    --text-primary: #E6EDF3;
+    --text-secondary: #8B949E;
+    --text-muted: #484F58;
+    --accent: #6366F1;
+    --accent-subtle: #1E1B4B;
+    --accent-text: #A5B4FC;
+    --success: #3FB950;
+    --success-subtle: #0D2119;
+    --success-border: rgba(63,185,80,0.2);
+    --warning: #D29922;
+    --warning-subtle: #2D1F00;
+    --warning-border: rgba(210,153,34,0.2);
+    --danger: #F85149;
+    --danger-subtle: #2D0F0E;
+    --danger-border: rgba(248,81,73,0.2);
+    --info: #58A6FF;
+    --info-subtle: #051D3B;
+    --info-border: rgba(88,166,255,0.2);
+    --font-ui: 'Inter', system-ui, sans-serif;
+    --font-mono: 'JetBrains Mono', monospace;
+  }
+
+  html, body { min-height: 100vh; background: var(--bg); color: var(--text-primary); font-family: var(--font-ui); font-size: 14px; line-height: 1.6; }
+
+  /* Top bar */
+  .topbar {
+    position: sticky; top: 0; z-index: 50;
+    height: 56px;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 0 24px;
+  }
+  .topbar-left { display: flex; align-items: center; gap: 12px; }
+  .topbar-logo { width: 28px; height: 28px; background: var(--accent); border-radius: 6px; display: flex; align-items: center; justify-content: center; font-size: 13px; }
+  .topbar-title { font-size: 14px; font-weight: 600; color: var(--text-primary); }
+  .topbar-sep { color: var(--text-muted); }
+  .topbar-subtitle { font-size: 13px; color: var(--text-secondary); }
+  .topbar-right { display: flex; align-items: center; gap: 16px; }
+  .topbar-count { font-size: 13px; color: var(--text-secondary); }
+  .topbar-count strong { color: var(--text-primary); font-weight: 600; }
+
+  /* Page content */
+  .page { max-width: 760px; margin: 0 auto; padding: 32px 20px 80px; }
+
+  /* Section header */
+  .section-header { margin-bottom: 20px; }
+  .section-header h2 { font-size: 20px; font-weight: 600; margin-bottom: 4px; }
+  .section-header p { font-size: 13px; color: var(--text-secondary); }
+
+  /* Progress indicator */
+  .review-progress {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 12px 16px;
+    margin-bottom: 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .progress-track { flex: 1; background: var(--border); border-radius: 9999px; height: 4px; margin: 0 12px; }
+  .progress-fill { width: 37.5%; height: 100%; background: var(--accent); border-radius: 9999px; }
+  .progress-label { font-size: 12px; color: var(--text-secondary); white-space: nowrap; }
+
+  /* Mapping card */
+  .mapping-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    overflow: hidden;
+    margin-bottom: 16px;
+  }
+
+  .card-header {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 16px 20px;
+    border-bottom: 1px solid var(--border-subtle);
+  }
+  .card-header-left { display: flex; align-items: center; gap: 10px; }
+  .index-name { font-family: var(--font-mono); font-size: 15px; font-weight: 500; color: var(--text-primary); }
+  .card-header-right { display: flex; align-items: center; gap: 8px; }
+
+  /* Badges */
+  .badge { display: inline-flex; align-items: center; gap: 3px; padding: 2px 8px; border-radius: 9999px; font-size: 11px; font-weight: 500; white-space: nowrap; }
+  .badge-success { background: var(--success-subtle); color: var(--success); border: 1px solid var(--success-border); }
+  .badge-warning { background: var(--warning-subtle); color: var(--warning); border: 1px solid var(--warning-border); }
+  .badge-danger { background: var(--danger-subtle); color: var(--danger); border: 1px solid var(--danger-border); }
+  .badge-accent { background: var(--accent-subtle); color: var(--accent-text); border: 1px solid rgba(99,102,241,0.2); }
+  .badge-muted { background: rgba(48,54,61,0.5); color: var(--text-secondary); border: 1px solid var(--border-subtle); }
+
+  /* Agent reasoning block */
+  .agent-block {
+    margin: 16px 20px;
+    border-left: 3px solid var(--info);
+    background: var(--info-subtle);
+    padding: 12px 14px;
+    border-radius: 0 6px 6px 0;
+  }
+  .agent-label { display: flex; align-items: center; gap: 5px; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.08em; color: var(--info); margin-bottom: 6px; }
+  .agent-text { font-size: 14px; line-height: 1.65; color: var(--text-primary); }
+
+  /* Divider */
+  .divider { border: none; border-top: 1px solid var(--border-subtle); margin: 0 20px; }
+
+  /* Field table */
+  .field-table { width: 100%; border-collapse: collapse; margin: 4px 0 0; }
+  .field-table th { padding: 6px 20px; text-align: left; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-muted); border-bottom: 1px solid var(--border-subtle); }
+  .field-table td { padding: 7px 20px; font-family: var(--font-mono); font-size: 12px; color: var(--text-primary); border-bottom: 1px solid var(--border-subtle); }
+  .field-table tr:last-child td { border-bottom: none; }
+  .field-table tr:hover td { background: var(--surface-elevated); }
+  .td-type { color: var(--accent-text); }
+  .td-source { color: var(--text-secondary); }
+  .td-nested { color: var(--info); }
+
+  /* Action row */
+  .action-row {
+    padding: 14px 20px;
+    border-top: 1px solid var(--border-subtle);
+    background: var(--surface);
+  }
+  .action-row-feedback { margin-bottom: 10px; }
+  .action-row-feedback textarea {
+    width: 100%;
+    background: var(--surface-elevated);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    color: var(--text-primary);
+    padding: 9px 12px;
+    font-size: 13px;
+    font-family: var(--font-ui);
+    line-height: 1.5;
+    resize: vertical;
+    min-height: 60px;
+    outline: none;
+  }
+  .action-row-feedback textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(99,102,241,0.12); }
+  .action-row-feedback textarea::placeholder { color: var(--text-muted); }
+  .action-row-buttons { display: flex; align-items: center; gap: 8px; }
+  .btn { font-family: var(--font-ui); font-size: 13px; font-weight: 500; padding: 6px 14px; border-radius: 6px; cursor: pointer; border: none; }
+  .btn-primary { background: var(--accent); color: #fff; }
+  .btn-primary:hover { background: #818CF8; }
+  .btn-secondary { background: transparent; color: var(--text-primary); border: 1px solid var(--border); }
+  .btn-secondary:hover { background: var(--surface-elevated); }
+  .btn-ghost { background: transparent; color: var(--text-secondary); padding: 6px 10px; }
+  .btn-ghost:hover { background: var(--surface-elevated); color: var(--text-primary); }
+  .btn-danger-outline { background: transparent; color: var(--danger); border: 1px solid var(--danger-border); }
+  .btn-spacer { flex: 1; }
+
+  /* Low confidence card special state */
+  .mapping-card.low-conf { border-color: rgba(248,81,73,0.25); }
+  .low-conf-notice {
+    margin: 12px 20px;
+    background: var(--danger-subtle);
+    border: 1px solid var(--danger-border);
+    border-radius: 6px;
+    padding: 10px 14px;
+    font-size: 12px;
+    color: var(--danger);
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+  }
+
+  /* Many-to-many options */
+  .m2m-options { margin: 0 20px 4px; display: flex; flex-direction: column; gap: 6px; }
+  .m2m-option {
+    background: var(--surface-elevated);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 10px 14px;
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    cursor: pointer;
+    transition: border-color 150ms;
+  }
+  .m2m-option:hover { border-color: var(--accent); }
+  .m2m-option.selected { border-color: var(--accent); background: var(--accent-subtle); }
+  .m2m-option-radio { width: 14px; height: 14px; border: 1.5px solid var(--border); border-radius: 50%; margin-top: 3px; flex-shrink: 0; }
+  .m2m-option.selected .m2m-option-radio { border-color: var(--accent); background: var(--accent); }
+  .m2m-option-label { font-size: 13px; font-weight: 500; color: var(--text-primary); }
+  .m2m-option-desc { font-size: 12px; color: var(--text-secondary); margin-top: 1px; }
+  .m2m-option-rec { font-size: 10px; background: var(--accent-subtle); color: var(--accent-text); padding: 1px 6px; border-radius: 9999px; margin-left: 6px; vertical-align: middle; }
+
+  /* Approved summary row */
+  .approved-row {
+    background: var(--success-subtle);
+    border: 1px solid var(--success-border);
+    border-radius: 8px;
+    padding: 10px 16px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 8px;
+    cursor: pointer;
+  }
+  .approved-row-left { display: flex; align-items: center; gap: 10px; font-family: var(--font-mono); font-size: 13px; }
+  .approved-row-right { font-size: 11px; color: var(--text-muted); }
+
+  /* Approve-all header */
+  .review-header-actions {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 20px;
+  }
+</style>
+</head>
+<body>
+
+<!-- Top bar -->
+<div class="topbar">
+  <div class="topbar-left">
+    <div class="topbar-logo">⚡</div>
+    <span class="topbar-title">AgenticDBMigrator</span>
+    <span class="topbar-sep">/</span>
+    <span class="topbar-subtitle">Mapping Review</span>
+  </div>
+  <div class="topbar-right">
+    <span class="topbar-count"><strong>3</strong> pending</span>
+    <span class="topbar-count" style="color:var(--success)"><strong>3</strong> approved</span>
+    <span style="font-size:12px;color:var(--text-muted)">Session expires when developer closes</span>
+  </div>
+</div>
+
+<!-- Page -->
+<div class="page">
+
+  <div class="review-header-actions">
+    <div class="section-header" style="margin-bottom:0">
+      <h2>8 Proposed Mappings</h2>
+      <p>Review each mapping, give feedback or approve. Migration begins only when all are approved.</p>
+    </div>
+    <button class="btn btn-secondary" style="opacity:0.4;cursor:not-allowed" title="Approve All unlocks when all Low Confidence mappings are acknowledged">Approve All (3 remaining)</button>
+  </div>
+
+  <!-- Progress bar -->
+  <div class="review-progress">
+    <span class="progress-label">3 of 8 approved</span>
+    <div class="progress-track"><div class="progress-fill"></div></div>
+    <span class="progress-label" style="color:var(--text-muted)">5 remaining</span>
+  </div>
+
+  <!-- Approved summary rows -->
+  <div class="approved-row">
+    <div class="approved-row-left">
+      <svg width="12" height="12" viewBox="0 0 12 12" fill="none"><path d="M2.5 6l2.5 2.5L9.5 4" stroke="#3FB950" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <span class="badge badge-success" style="margin-right:4px">Approved</span>
+      customers
+    </div>
+    <span class="approved-row-right">▾ expand</span>
+  </div>
+  <div class="approved-row">
+    <div class="approved-row-left">
+      <svg width="12" height="12" viewBox="0 0 12 12" fill="none"><path d="M2.5 6l2.5 2.5L9.5 4" stroke="#3FB950" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <span class="badge badge-success" style="margin-right:4px">Approved</span>
+      payments
+    </div>
+    <span class="approved-row-right">▾ expand</span>
+  </div>
+  <div class="approved-row">
+    <div class="approved-row-left">
+      <svg width="12" height="12" viewBox="0 0 12 12" fill="none"><path d="M2.5 6l2.5 2.5L9.5 4" stroke="#3FB950" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <span class="badge badge-success" style="margin-right:4px">Approved</span>
+      product_categories
+    </div>
+    <span class="approved-row-right">▾ expand</span>
+  </div>
+
+  <!-- Active mapping card: orders (High Confidence) -->
+  <div class="mapping-card">
+    <div class="card-header">
+      <div class="card-header-left">
+        <span class="index-name">orders</span>
+      </div>
+      <div class="card-header-right">
+        <span class="badge badge-success">✓ High Confidence</span>
+        <span class="badge badge-warning">Pending Review</span>
+      </div>
+    </div>
+
+    <!-- Agent reasoning -->
+    <div class="agent-block">
+      <div class="agent-label">
+        <span>⚡</span> Agent reasoning
+      </div>
+      <div class="agent-text">
+        I'm proposing a single <code style="font-family:var(--font-mono);font-size:13px;background:rgba(88,166,255,0.1);padding:1px 5px;border-radius:3px">orders</code> Elasticsearch index that embeds <code style="font-family:var(--font-mono);font-size:13px;background:rgba(88,166,255,0.1);padding:1px 5px;border-radius:3px">order_items</code> as a nested object array. Your confirmed schema has a one-to-many relationship between orders and items, and the average order contains 3–5 items — well within Elasticsearch's recommended nested document limit. Querying an order with its items in a single round-trip is faster than a reference join and matches the access pattern implied by your schema.
+      </div>
+    </div>
+
+    <hr class="divider">
+
+    <!-- Field table -->
+    <table class="field-table">
+      <thead>
+        <tr>
+          <th>Field name</th>
+          <th>ES type</th>
+          <th>Source column</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr><td>order_id</td><td class="td-type">keyword</td><td class="td-source">orders.id</td></tr>
+        <tr><td>customer_id</td><td class="td-type">keyword</td><td class="td-source">orders.customer_id</td></tr>
+        <tr><td>order_date</td><td class="td-type">date</td><td class="td-source">orders.created_at</td></tr>
+        <tr><td>status</td><td class="td-type">keyword</td><td class="td-source">orders.status</td></tr>
+        <tr><td>total_amount</td><td class="td-type">double</td><td class="td-source">orders.total</td></tr>
+        <tr><td>currency</td><td class="td-type">keyword</td><td class="td-source">orders.currency_code</td></tr>
+        <tr><td class="td-nested">items</td><td class="td-type td-nested">nested</td><td class="td-source">order_items (embedded)</td></tr>
+        <tr><td style="padding-left:40px;color:var(--text-secondary)">items.product_id</td><td class="td-type">keyword</td><td class="td-source">order_items.product_id</td></tr>
+        <tr><td style="padding-left:40px;color:var(--text-secondary)">items.quantity</td><td class="td-type">integer</td><td class="td-source">order_items.qty</td></tr>
+        <tr><td style="padding-left:40px;color:var(--text-secondary)">items.unit_price</td><td class="td-type">double</td><td class="td-source">order_items.price</td></tr>
+      </tbody>
+    </table>
+
+    <!-- Action row -->
+    <div class="action-row">
+      <div class="action-row-feedback">
+        <textarea placeholder="Tell the agent what to change — e.g. 'Rename order_date to created_at' or 'Add a shipping_address nested object'"></textarea>
+      </div>
+      <div class="action-row-buttons">
+        <button class="btn btn-secondary">Edit Fields</button>
+        <button class="btn btn-secondary" style="color:var(--warning);border-color:var(--warning-border)">Request Changes</button>
+        <div class="btn-spacer"></div>
+        <button class="btn btn-primary">Approve Mapping</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Low confidence card: product_tags -->
+  <div class="mapping-card low-conf">
+    <div class="card-header">
+      <div class="card-header-left">
+        <span class="index-name">product_tags</span>
+      </div>
+      <div class="card-header-right">
+        <span class="badge badge-danger">⚠ Low Confidence</span>
+        <span class="badge badge-warning">Pending Review</span>
+      </div>
+    </div>
+
+    <!-- Low confidence notice -->
+    <div class="low-conf-notice">
+      <span>⚠</span>
+      <span>Low confidence: this is a many-to-many relationship — the agent cannot determine the optimal strategy without your input. Choose an option below before approving.</span>
+    </div>
+
+    <!-- Agent reasoning -->
+    <div class="agent-block">
+      <div class="agent-label">
+        <span>⚡</span> Agent reasoning
+      </div>
+      <div class="agent-text">
+        You confirmed that <code style="font-family:var(--font-mono);font-size:13px;background:rgba(88,166,255,0.1);padding:1px 5px;border-radius:3px">product_tags</code> represents a many-to-many relationship between <code style="font-family:var(--font-mono);font-size:13px;background:rgba(88,166,255,0.1);padding:1px 5px;border-radius:3px">products</code> and <code style="font-family:var(--font-mono);font-size:13px;background:rgba(88,166,255,0.1);padding:1px 5px;border-radius:3px">tags</code>. I've proposed embedding tag data in both parent indexes, but this duplicates ~240,000 tag records and means updates to a tag must touch documents in two indexes. An alternative join index avoids duplication at the cost of application-side joins for tag-filtered queries.
+      </div>
+    </div>
+
+    <hr class="divider" style="margin-bottom:12px">
+
+    <!-- Many-to-many options -->
+    <div class="m2m-options">
+      <div class="m2m-option">
+        <div class="m2m-option-radio"></div>
+        <div>
+          <div class="m2m-option-label">Embed in both indexes <span class="m2m-option-rec">Agent recommends</span></div>
+          <div class="m2m-option-desc">Tag data duplicated in products and tags indexes. Fast tag-based queries; updates touch two indexes.</div>
+        </div>
+      </div>
+      <div class="m2m-option selected">
+        <div class="m2m-option-radio"></div>
+        <div>
+          <div class="m2m-option-label">Create join index <code style="font-family:var(--font-mono);font-size:11px;background:rgba(99,102,241,0.1);padding:1px 5px;border-radius:3px">product_tag_links</code></div>
+          <div class="m2m-option-desc">Separate index with reference fields to both parents. No duplication; requires application-side joins for tag filtering.</div>
+        </div>
+      </div>
+      <div class="m2m-option">
+        <div class="m2m-option-radio"></div>
+        <div>
+          <div class="m2m-option-label">Skip — exclude from migration</div>
+          <div class="m2m-option-desc">Tags will need to be migrated manually outside this tool.</div>
+        </div>
+      </div>
+    </div>
+
+    <div style="height:12px"></div>
+
+    <!-- Action row -->
+    <div class="action-row">
+      <div class="action-row-feedback">
+        <textarea placeholder="Tell the agent what to change…"></textarea>
+      </div>
+      <div class="action-row-buttons">
+        <button class="btn btn-secondary">Edit Fields</button>
+        <button class="btn btn-secondary" style="color:var(--warning);border-color:var(--warning-border)">Request Changes</button>
+        <div class="btn-spacer"></div>
+        <button class="btn btn-danger-outline">Acknowledge Risk →</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Remaining card (collapsed preview) -->
+  <div class="mapping-card" style="opacity:0.55">
+    <div class="card-header">
+      <div class="card-header-left">
+        <span class="index-name">invoices</span>
+      </div>
+      <div class="card-header-right">
+        <span class="badge badge-success">✓ High Confidence</span>
+        <span class="badge badge-warning">Pending Review</span>
+      </div>
+    </div>
+    <div style="padding:12px 20px;color:var(--text-muted);font-size:13px">Review the mapping above first, then continue here ↓</div>
+  </div>
+
+</div>
+</body>
+</html>

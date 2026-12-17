@@ -1,0 +1,62 @@
+<div class="flex flex-col h-full p-3 gap-2 overflow-y-auto">
+  <div class="flex items-center gap-1.5 pb-2 border-b border-[var(--color-border)] shrink-0" role="group" aria-label="Error role filter">
+    <button
+      class="ep__role-btn"
+      [class.ep__role-btn--active]="role() === 'developer'"
+      (click)="setRole('developer')"
+      aria-pressed="{{ role() === 'developer' }}"
+    >Developer</button>
+    <button
+      class="ep__role-btn"
+      [class.ep__role-btn--active]="role() === 'tech_lead'"
+      (click)="setRole('tech_lead')"
+      aria-pressed="{{ role() === 'tech_lead' }}"
+    >Tech Lead</button>
+  </div>
+
+  @if (sortedErrors().length === 0) {
+    <div class="flex-1 flex items-center justify-center text-[var(--color-text-muted)] text-sm" role="status">No errors.</div>
+  } @else {
+    <ul class="flex flex-col gap-1.5 m-0 p-0 list-none" role="list">
+      @for (error of sortedErrors(); track error.id) {
+        <li class="ep__item" role="listitem">
+          <div class="flex items-center gap-1.5 mb-1 flex-wrap">
+            <span class="px-2 py-0.5 rounded-lg text-[0.68rem] font-bold shrink-0 bg-[var(--color-danger)] text-white">{{ error.code }}</span>
+            @if (error.tableName) {
+              <code class="font-mono text-xs bg-[var(--color-surface)] px-1 py-0.5 rounded-[3px] text-[var(--color-text-primary)]">{{ error.tableName }}</code>
+            }
+            @if (error.stage) {
+              <span class="ml-auto text-[0.65rem] font-bold text-[var(--color-text-muted)] uppercase tracking-wider">{{ error.stage }}</span>
+            }
+          </div>
+          <p class="m-0 mb-1 text-sm text-[var(--color-text-primary)] leading-snug">{{ error.message }}</p>
+
+          @if (showTechnicalDetails(error)) {
+            <details class="m-0 mb-1.5 text-xs">
+              <summary class="cursor-pointer text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] focus-visible:outline-2 focus-visible:outline-[var(--color-accent)] focus-visible:rounded-sm">Technical details</summary>
+              <pre class="mt-1 p-1.5 bg-[var(--color-surface)] rounded font-mono text-[0.7rem] whitespace-pre-wrap break-words text-[var(--color-text-muted)]">{{ error.technicalDetails }}</pre>
+            </details>
+          }
+
+          <div class="flex gap-1.5">
+            @if (canRetry(error)) {
+              <button
+                class="btn-primary text-xs py-1 px-2.5"
+                type="button"
+                [disabled]="isRetrying(error.id)"
+                (click)="retry(error)"
+              >
+                @if (isRetrying(error.id)) {
+                  <app-spinner size="sm" /> Retrying…
+                } @else {
+                  Retry
+                }
+              </button>
+            }
+            <button class="btn-ghost text-xs py-1 px-2.5" type="button" (click)="dismiss(error.id)">Dismiss</button>
+          </div>
+        </li>
+      }
+    </ul>
+  }
+</div>

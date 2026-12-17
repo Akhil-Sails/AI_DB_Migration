@@ -1,0 +1,49 @@
+<div class="card" [class.archived]="project.status === 'archived'" (click)="goToCommandCenter()">
+  <div class="card-header">
+    <h3 class="name">{{ project.name }}</h3>
+    <span class="badge" [ngClass]="project.status">
+      @if (project.status === 'in_progress') {
+        <i class="spinner"></i>
+      }
+      {{ project.status | titlecase }}
+    </span>
+  </div>
+  
+  <div class="engines">
+    {{ project.source_engine }} &rarr; {{ project.target_engine }}
+  </div>
+
+  @if (project.status !== 'completed' && project.status !== 'archived') {
+    <div class="progress-section">
+      <div class="progress-bar-container">
+        <div class="progress-bar" [style.width.%]="project.progress"></div>
+      </div>
+      <div class="progress-text">{{ project.progress }}% Completed</div>
+    </div>
+  }
+
+  <div class="footer">
+    @if (project.pending_items > 0) {
+      <div class="action-items">
+        <span class="warning-icon">⚠</span> {{ project.pending_items }} pending action items
+      </div>
+    }
+    @if (project.status === 'completed' && project.last_deployed_at) {
+      <div class="deployed-at">
+        Deployed on {{ project.last_deployed_at | date }}
+      </div>
+    }
+
+    <div class="card-actions">
+      @if (confirmingDelete()) {
+        <span class="delete-confirm">
+          Delete this project?
+          <button class="btn-danger-sm" (click)="onDeleteConfirm($event)">Yes, delete</button>
+          <button class="btn-cancel-sm" (click)="onDeleteCancel($event)">Cancel</button>
+        </span>
+      } @else {
+        <button class="btn-delete" (click)="onDeleteClick($event)" title="Delete project">Delete</button>
+      }
+    </div>
+  </div>
+</div>

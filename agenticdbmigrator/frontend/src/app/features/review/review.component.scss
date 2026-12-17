@@ -1,0 +1,179 @@
+.review-page {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  max-width: 840px;
+  margin: 0 auto;
+  padding: 28px 24px;
+}
+
+.review-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.review-header__left {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.review-eyebrow {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--color-text-muted);
+}
+
+.review-title {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 700;
+  color: var(--color-text-primary);
+  line-height: 1.2;
+}
+
+.review-counts {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.count-pill {
+  padding: 4px 10px;
+  border-radius: 12px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.count-pending {
+  color: var(--color-warning);
+  background-color: var(--color-warning-subtle);
+}
+
+.count-approved {
+  color: var(--color-success);
+  background-color: var(--color-success-subtle);
+}
+
+.count-rejected {
+  color: var(--color-danger);
+  background-color: var(--color-danger-subtle);
+}
+
+
+.mapping-list {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+.card-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.card-section__label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 2px;
+}
+
+.card-section__index {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--color-text-muted);
+}
+
+.card-section__sep {
+  color: var(--color-border);
+  font-size: 12px;
+}
+
+.card-section__status {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  color: var(--color-text-muted);
+
+  &--low {
+    color: var(--color-danger);
+  }
+
+  &--approved {
+    color: var(--color-success);
+  }
+
+  &--rejected {
+    color: var(--color-danger);
+  }
+}
+
+.empty-state {
+  color: var(--color-text-secondary);
+  text-align: center;
+  padding: 32px 0;
+}
+
+
+.modal-overlay {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background-color: rgba(0, 0, 0, 0.7);
+  z-index: 1000;
+}
+
+.modal-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: min(440px, 90vw);
+  max-height: 80vh;
+  padding: 24px;
+  background-color: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  color: var(--color-text-primary);
+  overflow-y: auto;
+
+  h2 {
+    margin: 0;
+    font-size: 16px;
+  }
+
+  p {
+    margin: 0;
+    font-size: 13px;
+    line-height: 1.5;
+    color: var(--color-text-secondary);
+  }
+}
+
+.approve-all-list {
+  margin: 0;
+  padding-left: 20px;
+  font-size: 13px;
+  font-family: var(--font-mono);
+  max-height: 160px;
+  overflow-y: auto;
+}
+
+.modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 4px;
+}
+

@@ -1,0 +1,7 @@
+# Host-installed dependencies and build output — never part of the build
+# context. Copying a Windows-installed node_modules into the image would
+# overwrite the container's own npm-ci'd (Linux-native) node_modules with
+# incompatible native binaries (e.g. esbuild).
+node_modules/
+dist/
+.angular/

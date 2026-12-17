@@ -1,0 +1,32 @@
+<div class="portfolio-container">
+  <header>
+    <h1>Projects</h1>
+    <div class="actions">
+      <input type="text" [(ngModel)]="searchTerm" (input)="onSearch()" placeholder="Search projects..." class="search-box">
+      <button class="btn secondary" (click)="newReadinessScan()">New Readiness Scan</button>
+      <button class="btn primary" (click)="createNewMigration()">New Migration</button>
+    </div>
+  </header>
+
+  @if (loading()) {
+    <div class="loading">Loading projects...</div>
+  }
+
+  @if (!loading() && projects().length === 0) {
+    <div class="empty-state">
+      <p>No projects found. Start by scanning a database or creating a new migration.</p>
+      <div class="empty-actions">
+        <button class="btn secondary" (click)="newReadinessScan()">Scan Database</button>
+        <button class="btn primary" (click)="createNewMigration()">Create Migration</button>
+      </div>
+    </div>
+  }
+
+  @if (!loading() && projects().length > 0) {
+    <div class="card-grid">
+      @for (project of filteredProjects(); track project.id) {
+        <app-portfolio-card [project]="project" (deleteProject)="onDeleteProject($event)" />
+      }
+    </div>
+  }
+</div>

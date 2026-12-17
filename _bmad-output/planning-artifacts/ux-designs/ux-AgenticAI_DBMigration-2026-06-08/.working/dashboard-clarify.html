@@ -1,0 +1,308 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=1440">
+<title>AgenticDBMigrator — Dashboard (CLARIFY stage)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  :root {
+    --bg: #0D1117; --surface: #161B22; --surface-elevated: #1C2128;
+    --border: #30363D; --border-subtle: #21262D;
+    --text-primary: #E6EDF3; --text-secondary: #8B949E; --text-muted: #484F58;
+    --accent: #6366F1; --accent-subtle: #1E1B4B; --accent-text: #A5B4FC;
+    --success: #3FB950; --success-subtle: #0D2119; --success-border: rgba(63,185,80,0.2);
+    --warning: #D29922; --warning-subtle: #2D1F00; --warning-border: rgba(210,153,34,0.2);
+    --danger: #F85149; --danger-subtle: #2D0F0E; --danger-border: rgba(248,81,73,0.2);
+    --info: #58A6FF; --info-subtle: #051D3B; --info-border: rgba(88,166,255,0.2);
+    --font-ui: 'Inter', system-ui, sans-serif;
+    --font-mono: 'JetBrains Mono', monospace;
+  }
+  html, body { height: 100%; background: var(--bg); color: var(--text-primary); font-family: var(--font-ui); font-size: 14px; line-height: 1.6; }
+  .shell { display: flex; height: 100vh; overflow: hidden; }
+
+  /* Sidebar */
+  .sidebar { width: 56px; background: var(--bg); border-right: 1px solid var(--border); display: flex; flex-direction: column; align-items: center; padding: 12px 0; flex-shrink: 0; gap: 4px; }
+  .sidebar-logo { width: 32px; height: 32px; background: var(--accent); border-radius: 8px; margin-bottom: 16px; display: flex; align-items: center; justify-content: center; font-size: 16px; }
+  .sidebar-icon { width: 40px; height: 40px; border-radius: 6px; display: flex; align-items: center; justify-content: center; cursor: pointer; color: var(--text-muted); }
+  .sidebar-icon.active { background: var(--accent-subtle); color: var(--accent-text); }
+  .sidebar-badge { position: absolute; top: 6px; right: 6px; background: var(--warning); color: #fff; font-size: 9px; font-weight: 600; width: 14px; height: 14px; border-radius: 9999px; display: flex; align-items: center; justify-content: center; }
+  .sidebar-icon { position: relative; }
+  .sidebar-stage-pill { margin-top: auto; background: var(--warning-subtle); color: var(--warning); border: 1px solid var(--warning-border); font-size: 9px; font-weight: 600; padding: 3px 6px; border-radius: 9999px; text-transform: uppercase; letter-spacing: 0.06em; writing-mode: vertical-rl; transform: rotate(180deg); }
+
+  .main { flex: 1; display: flex; flex-direction: column; overflow: hidden; }
+
+  /* Pipeline bar */
+  .pipeline-bar { height: 52px; background: var(--surface); border-bottom: 1px solid var(--border); display: flex; align-items: center; padding: 0 20px; flex-shrink: 0; gap: 0; }
+  .pipeline-stages { display: flex; align-items: center; }
+  .stage { display: flex; align-items: center; }
+  .stage-pill { display: flex; align-items: center; gap: 5px; padding: 3px 11px; border-radius: 9999px; font-size: 12px; white-space: nowrap; }
+  .stage-pill.complete { background: var(--accent-subtle); color: var(--accent-text); border: 1px solid rgba(99,102,241,0.25); }
+  .stage-pill.active { background: var(--warning); color: #fff; }
+  .stage-pill.pending { background: transparent; color: var(--text-muted); border: 1px solid var(--border-subtle); }
+  .stage-connector { width: 20px; height: 1px; background: var(--border-subtle); margin: 0 2px; }
+  .stage-connector.filled { background: rgba(99,102,241,0.35); }
+
+  .content-body { flex: 1; display: flex; flex-direction: column; overflow: hidden; }
+
+  /* CLARIFY banner */
+  .clarify-banner {
+    background: var(--warning-subtle);
+    border-bottom: 1px solid var(--warning-border);
+    padding: 10px 20px;
+    font-size: 13px;
+    color: var(--warning);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+  }
+
+  /* ER panel (compressed) */
+  .er-panel { height: 30vh; background: var(--surface); border-bottom: 1px solid var(--border); position: relative; flex-shrink: 0; }
+  .panel-header { display: flex; align-items: center; justify-content: space-between; padding: 8px 20px; border-bottom: 1px solid var(--border-subtle); }
+  .panel-title { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.08em; color: var(--text-secondary); }
+  .er-canvas { position: relative; width: 100%; height: calc(100% - 37px); overflow: hidden; }
+  .er-node { position: absolute; background: var(--surface-elevated); border: 1px solid var(--border); border-radius: 6px; padding: 5px 9px; font-family: var(--font-mono); font-size: 11px; color: var(--text-primary); white-space: nowrap; }
+  .er-node.analyzed { background: var(--accent-subtle); border-color: rgba(99,102,241,0.3); color: var(--accent-text); }
+  .er-node.flagged { background: var(--warning-subtle); border-color: var(--warning-border); color: var(--warning); }
+
+  /* Bottom panels */
+  .bottom-panels { flex: 1; display: grid; grid-template-columns: 1fr 1fr 1fr; overflow: hidden; }
+  .bottom-panel { border-right: 1px solid var(--border); display: flex; flex-direction: column; overflow: hidden; }
+  .bottom-panel:last-child { border-right: none; }
+  .bottom-panel-content { flex: 1; overflow-y: auto; }
+
+  /* Table grid */
+  .table-grid { width: 100%; border-collapse: collapse; }
+  .table-grid th { padding: 6px 14px; text-align: left; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-muted); border-bottom: 1px solid var(--border-subtle); background: var(--surface); position: sticky; top: 0; }
+  .table-grid td { padding: 6px 14px; border-bottom: 1px solid var(--border-subtle); font-size: 12px; vertical-align: middle; }
+  .table-grid tr:hover td { background: var(--surface-elevated); cursor: pointer; }
+  .td-name { font-family: var(--font-mono); font-size: 12px; }
+  .td-rows { font-family: var(--font-mono); font-size: 11px; color: var(--text-secondary); text-align: right; }
+  .badge { display: inline-flex; align-items: center; gap: 3px; padding: 1px 7px; border-radius: 9999px; font-size: 11px; font-weight: 500; }
+  .badge-accent { background: var(--accent-subtle); color: var(--accent-text); border: 1px solid rgba(99,102,241,0.2); }
+  .badge-warning { background: var(--warning-subtle); color: var(--warning); border: 1px solid var(--warning-border); }
+  .badge-muted { background: rgba(48,54,61,0.5); color: var(--text-secondary); border: 1px solid var(--border-subtle); }
+
+  /* Agent question panel */
+  .question-panel-header {
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--border-subtle);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .q-progress { font-size: 12px; color: var(--text-secondary); }
+  .q-progress strong { color: var(--text-primary); }
+  .q-autosave { font-size: 11px; color: var(--text-muted); }
+
+  /* Question card */
+  .q-card { margin: 12px 12px 0; border: 1px solid var(--info-border); border-radius: 8px; background: var(--surface-elevated); overflow: hidden; }
+  .q-agent-block { border-left: 3px solid var(--info); background: var(--info-subtle); padding: 10px 12px; }
+  .q-agent-label { font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.08em; color: var(--info); margin-bottom: 4px; display: flex; align-items: center; gap: 4px; }
+  .q-agent-text { font-size: 13px; line-height: 1.55; color: var(--text-primary); }
+  .q-answer-section { padding: 10px 12px; border-top: 1px solid var(--border-subtle); }
+  .q-answer-label { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-muted); margin-bottom: 6px; }
+  .q-answer-row { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+  .q-select { background: var(--surface); border: 1px solid var(--border); border-radius: 5px; color: var(--text-primary); padding: 5px 10px; font-family: var(--font-mono); font-size: 12px; cursor: pointer; }
+  .q-impact { background: var(--surface); border: 1px solid var(--border-subtle); border-radius: 6px; padding: 8px 10px; margin-bottom: 8px; }
+  .q-impact-label { font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-muted); margin-bottom: 4px; }
+  .q-impact-text { font-size: 12px; color: var(--text-secondary); line-height: 1.5; }
+  .q-impact-text code { font-family: var(--font-mono); font-size: 11px; background: rgba(99,102,241,0.1); padding: 1px 4px; border-radius: 3px; color: var(--accent-text); }
+  .q-btn-row { display: flex; gap: 6px; }
+  .btn { font-family: var(--font-ui); font-size: 12px; font-weight: 500; padding: 5px 12px; border-radius: 5px; cursor: pointer; border: none; }
+  .btn-primary { background: var(--accent); color: #fff; }
+  .btn-secondary { background: transparent; color: var(--text-primary); border: 1px solid var(--border); }
+  .btn-ghost { background: transparent; color: var(--text-secondary); padding: 5px 8px; }
+
+  /* Confirmed question row */
+  .q-confirmed { margin: 6px 12px 0; border: 1px solid var(--success-border); border-radius: 6px; background: var(--success-subtle); padding: 7px 10px; display: flex; align-items: center; gap: 8px; font-size: 12px; cursor: pointer; }
+  .q-confirmed-label { color: var(--text-secondary); font-size: 11px; }
+  .q-confirmed-answer { font-family: var(--font-mono); font-size: 11px; color: var(--success); }
+
+  /* Errors panel */
+  .panel-empty { padding: 20px 14px; color: var(--text-muted); font-size: 12px; }
+
+  /* Submit banner */
+  .submit-banner { margin: 10px 12px; background: var(--accent-subtle); border: 1px solid rgba(99,102,241,0.25); border-radius: 6px; padding: 10px 12px; font-size: 12px; color: var(--accent-text); display: flex; align-items: center; gap: 8px; }
+</style>
+</head>
+<body>
+<div class="shell">
+  <!-- Sidebar -->
+  <div class="sidebar">
+    <div class="sidebar-logo">⚡</div>
+    <div class="sidebar-icon active"><svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg></div>
+    <div class="sidebar-icon" style="position:relative"><svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path d="M20 4H4a1 1 0 00-1 1v2a1 1 0 001 1h16a1 1 0 001-1V5a1 1 0 00-1-1zM4 13h16M4 17h10"/></svg></div>
+    <div class="sidebar-icon"><svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 010 2.83 2 2 0 01-2.83 0l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-4 0v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83-2.83l.06-.06A1.65 1.65 0 004.68 15a1.65 1.65 0 00-1.51-1H3a2 2 0 010-4h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 012.83-2.83l.06.06A1.65 1.65 0 009 4.68a1.65 1.65 0 001-1.51V3a2 2 0 014 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 2.83l-.06.06A1.65 1.65 0 0019.4 9a1.65 1.65 0 001.51 1H21a2 2 0 010 4h-.09a1.65 1.65 0 00-1.51 1z"/></svg></div>
+    <div class="sidebar-stage-pill">CLARIFY</div>
+  </div>
+
+  <div class="main">
+    <!-- Pipeline bar -->
+    <div class="pipeline-bar">
+      <div class="pipeline-stages">
+        <div class="stage"><div class="stage-pill complete"><svg width="10" height="10" viewBox="0 0 10 10" fill="none"><path d="M2.5 6l2.5 2.5L9.5 4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg> CONNECT</div></div>
+        <div class="stage-connector filled"></div>
+        <div class="stage"><div class="stage-pill complete"><svg width="10" height="10" viewBox="0 0 10 10" fill="none"><path d="M2.5 6l2.5 2.5L9.5 4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg> ANALYZE</div></div>
+        <div class="stage-connector filled"></div>
+        <div class="stage"><div class="stage-pill active">CLARIFY</div></div>
+        <div class="stage-connector"></div>
+        <div class="stage"><div class="stage-pill pending">PROPOSE</div></div>
+        <div class="stage-connector"></div>
+        <div class="stage"><div class="stage-pill pending">REVIEW</div></div>
+        <div class="stage-connector"></div>
+        <div class="stage"><div class="stage-pill pending">APPROVE</div></div>
+        <div class="stage-connector"></div>
+        <div class="stage"><div class="stage-pill pending">MIGRATE</div></div>
+        <div class="stage-connector"></div>
+        <div class="stage"><div class="stage-pill pending">VALIDATE</div></div>
+        <div class="stage-connector"></div>
+        <div class="stage"><div class="stage-pill pending">COMPLETE</div></div>
+      </div>
+    </div>
+
+    <!-- CLARIFY banner -->
+    <div class="clarify-banner">
+      <span>⚡</span>
+      <span>The agent inferred <strong>8 relationships</strong> from column naming patterns. Confirm or correct each before mapping proposals are generated.</span>
+    </div>
+
+    <div class="content-body">
+      <!-- ER panel (compressed, all nodes shown as analyzed) -->
+      <div class="er-panel">
+        <div class="panel-header">
+          <span class="panel-title">ER DIAGRAM — 42 tables · 12,400,000 rows</span>
+          <div style="display:flex;gap:6px"><button style="font-size:10px;padding:2px 7px;border-radius:4px;border:1px solid var(--border);background:transparent;color:var(--text-secondary);cursor:pointer">SVG</button><button style="font-size:10px;padding:2px 7px;border-radius:4px;border:1px solid var(--border);background:transparent;color:var(--text-secondary);cursor:pointer">PNG</button></div>
+        </div>
+        <div class="er-canvas">
+          <div class="er-node analyzed" style="left:110px;top:25px">customers</div>
+          <div class="er-node analyzed" style="left:250px;top:12px">orders</div>
+          <div class="er-node analyzed" style="left:400px;top:40px">order_items</div>
+          <div class="er-node analyzed" style="left:350px;top:110px">products</div>
+          <div class="er-node analyzed" style="left:490px;top:120px">product_categories</div>
+          <div class="er-node analyzed" style="left:50px;top:100px">addresses</div>
+          <div class="er-node analyzed" style="left:180px;top:130px">payments</div>
+          <div class="er-node analyzed" style="left:270px;top:185px">invoices</div>
+          <div class="er-node analyzed" style="left:420px;top:190px">shipments</div>
+          <div class="er-node analyzed" style="left:95px;top:190px">returns</div>
+          <div class="er-node analyzed" style="left:580px;top:55px">inventory</div>
+          <div class="er-node analyzed" style="left:580px;top:130px">warehouses</div>
+          <div class="er-node flagged" style="left:650px;top:195px">⚠ product_tags</div>
+          <div class="er-node analyzed" style="left:155px;top:240px">audit_log</div>
+          <svg style="position:absolute;top:0;left:0;width:100%;height:100%;pointer-events:none" overflow="visible">
+            <defs><marker id="arr2" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto"><path d="M0,0 L0,6 L6,3 z" fill="rgba(99,102,241,0.25)"/></marker></defs>
+            <line x1="180" y1="38" x2="252" y2="28" stroke="rgba(99,102,241,0.25)" stroke-width="1" marker-end="url(#arr2)"/>
+            <line x1="310" y1="28" x2="400" y2="48" stroke="rgba(99,102,241,0.25)" stroke-width="1" marker-end="url(#arr2)"/>
+            <line x1="452" y1="68" x2="390" y2="118" stroke="rgba(99,102,241,0.25)" stroke-width="1" marker-end="url(#arr2)"/>
+            <line x1="120" y1="52" x2="78" y2="108" stroke="rgba(99,102,241,0.25)" stroke-width="1" marker-end="url(#arr2)"/>
+            <line x1="280" y1="45" x2="210" y2="138" stroke="rgba(99,102,241,0.25)" stroke-width="1" marker-end="url(#arr2)"/>
+          </svg>
+        </div>
+      </div>
+
+      <!-- Bottom panels -->
+      <div class="bottom-panels">
+        <!-- Table status -->
+        <div class="bottom-panel">
+          <div class="panel-header">
+            <span class="panel-title">TABLE STATUS</span>
+            <span style="font-size:11px;color:var(--text-muted)">38 eligible · 4 flagged</span>
+          </div>
+          <div class="bottom-panel-content">
+            <table class="table-grid">
+              <thead><tr><th>Table</th><th style="text-align:right">Rows</th><th>Status</th></tr></thead>
+              <tbody>
+                <tr><td class="td-name">customers</td><td class="td-rows">380,200</td><td><span class="badge badge-accent">Analyzed</span></td></tr>
+                <tr><td class="td-name">orders</td><td class="td-rows">1,247,830</td><td><span class="badge badge-accent">Analyzed</span></td></tr>
+                <tr><td class="td-name">order_items</td><td class="td-rows">3,841,200</td><td><span class="badge badge-accent">Analyzed</span></td></tr>
+                <tr><td class="td-name">products</td><td class="td-rows">48,600</td><td><span class="badge badge-accent">Analyzed</span></td></tr>
+                <tr><td class="td-name">payments</td><td class="td-rows">1,182,400</td><td><span class="badge badge-accent">Analyzed</span></td></tr>
+                <tr><td class="td-name">invoices</td><td class="td-rows">924,100</td><td><span class="badge badge-accent">Analyzed</span></td></tr>
+                <tr><td class="td-name">product_tags</td><td class="td-rows">240,000</td><td><span class="badge badge-warning">⚠ Flagged</span></td></tr>
+                <tr><td class="td-name">audit_log</td><td class="td-rows">4,200,000</td><td><span class="badge badge-warning">⚠ Flagged</span></td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Agent Questions panel -->
+        <div class="bottom-panel">
+          <div class="panel-header">
+            <span class="panel-title" style="color:var(--warning)">RELATIONSHIP QUESTIONS</span>
+          </div>
+          <div class="question-panel-header">
+            <span class="q-progress"><strong>3 of 8</strong> confirmed</span>
+            <span class="q-autosave">Auto-saved 1 min ago</span>
+          </div>
+          <div class="bottom-panel-content">
+            <!-- Confirmed rows -->
+            <div class="q-confirmed">
+              <svg width="10" height="10" viewBox="0 0 10 10" fill="none"><path d="M2 5l2 2.5L8 3" stroke="#3FB950" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              <span class="q-confirmed-label">order_items → orders</span>
+              <span class="q-confirmed-answer">one-to-many ✓</span>
+            </div>
+            <div class="q-confirmed">
+              <svg width="10" height="10" viewBox="0 0 10 10" fill="none"><path d="M2 5l2 2.5L8 3" stroke="#3FB950" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              <span class="q-confirmed-label">addresses → customers</span>
+              <span class="q-confirmed-answer">one-to-many ✓</span>
+            </div>
+            <div class="q-confirmed">
+              <svg width="10" height="10" viewBox="0 0 10 10" fill="none"><path d="M2 5l2 2.5L8 3" stroke="#3FB950" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              <span class="q-confirmed-label">returns → orders</span>
+              <span class="q-confirmed-answer">one-to-many ✓</span>
+            </div>
+
+            <!-- Active question -->
+            <div class="q-card">
+              <div class="q-agent-block">
+                <div class="q-agent-label">⚡ Agent infers (4 of 8)</div>
+                <div class="q-agent-text">
+                  I believe <code style="font-family:var(--font-mono);font-size:12px;background:rgba(88,166,255,0.12);padding:1px 4px;border-radius:3px">product_tags.product_id</code> references <code style="font-family:var(--font-mono);font-size:12px;background:rgba(88,166,255,0.12);padding:1px 4px;border-radius:3px">products.id</code> — and <code style="font-family:var(--font-mono);font-size:12px;background:rgba(88,166,255,0.12);padding:1px 4px;border-radius:3px">product_tags.tag_id</code> references a <code style="font-family:var(--font-mono);font-size:12px;background:rgba(88,166,255,0.12);padding:1px 4px;border-radius:3px">tags</code> table. Is this a many-to-many relationship between products and tags?
+                </div>
+              </div>
+              <div class="q-answer-section">
+                <div class="q-answer-label">Relationship type</div>
+                <div class="q-answer-row">
+                  <select class="q-select">
+                    <option>one-to-one</option>
+                    <option>one-to-many</option>
+                    <option selected>many-to-many</option>
+                  </select>
+                </div>
+                <div class="q-impact">
+                  <div class="q-impact-label">If confirmed: downstream impact</div>
+                  <div class="q-impact-text">
+                    Many-to-many flagged for Tech Lead decision. Three index strategies will be presented in Review: embed in both <code>products</code> + <code>tags</code>, create a <code>product_tag_links</code> join index, or skip. Affects 2 proposed indexes.
+                  </div>
+                </div>
+                <div class="q-btn-row">
+                  <button class="btn btn-primary">Confirm</button>
+                  <button class="btn btn-secondary">Edit & Confirm</button>
+                  <button class="btn btn-ghost">Define Manually</button>
+                </div>
+              </div>
+            </div>
+
+            <div style="height:8px"></div>
+          </div>
+        </div>
+
+        <!-- Errors -->
+        <div class="bottom-panel">
+          <div class="panel-header">
+            <span class="panel-title">ERRORS</span>
+          </div>
+          <div class="bottom-panel-content">
+            <div class="panel-empty">No errors.</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+</body>
+</html>

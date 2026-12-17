@@ -1,0 +1,362 @@
+<!-- Mid-session banner -->
+@if (isMidSession()) {
+  <div class="banner-mid-session" role="status">
+    Changing connections will not affect the current session. Changes apply to new sessions.
+  </div>
+}
+
+<div class="w-full mx-auto px-4 py-6" style="height: 100%; display: flex; flex-direction: column;">
+  <h1 class="page-title" style="flex: 0 0 auto;">Settings</h1>
+
+  <div class="settings-grid" style="flex: 1 1 auto;">
+    <!-- ── SQL Server ─────────────────────────────────────────── -->
+    <section class="card p-5" aria-labelledby="sql-heading">
+      <div class="flex items-center gap-2.5 mb-4">
+        <h2 id="sql-heading" class="text-base font-semibold m-0">SQL Server</h2>
+        @if (savedSection() === 'sqlserver') {
+          <span class="saved-badge" aria-live="polite">Saved</span>
+        }
+      </div>
+
+      <form [formGroup]="sqlForm" (focusout)="onSqlBlur()" novalidate>
+        <div class="field-row">
+          <div class="field field--grow">
+            <label for="sql-host">Host <span class="required">*</span></label>
+            <input id="sql-host" type="text" formControlName="host" placeholder="localhost" />
+          </div>
+          <div class="field field--port">
+            <label for="sql-port">Port</label>
+            <input id="sql-port" type="number" formControlName="port" />
+          </div>
+        </div>
+        <div class="field">
+          <label for="sql-db">Database Name <span class="required">*</span></label>
+          <input id="sql-db" type="text" formControlName="database" placeholder="MyDatabase" />
+        </div>
+        <div class="field-row">
+          <div class="field field--grow">
+            <label for="sql-user">Username</label>
+            <input id="sql-user" type="text" formControlName="username" autocomplete="username" />
+          </div>
+          <div class="field field--grow">
+            <label for="sql-pass">Password</label>
+            <input id="sql-pass" type="password" formControlName="password" autocomplete="current-password" />
+          </div>
+        </div>
+      </form>
+
+      <div class="test-row">
+        @if (sqlTestState() === 'success') {
+          <span class="test-result test-result--ok">✓ {{ sqlTestMsg() }}</span>
+        } @else if (sqlTestState() === 'saved') {
+          <span class="test-result test-result--saved">◈ {{ sqlTestMsg() }}</span>
+        } @else if (sqlTestState() === 'error') {
+          <span class="test-result test-result--err">✗ {{ sqlTestMsg() }}</span>
+        }
+        <button
+          class="btn-secondary"
+          type="button"
+          (click)="testSqlConnection()"
+          [disabled]="sqlForm.invalid || sqlTestState() === 'testing'"
+        >
+          @if (sqlTestState() === 'testing') {
+            <app-spinner size="sm" />
+          }
+          Test Connection
+        </button>
+      </div>
+    </section>
+
+    <!-- ── Elasticsearch ──────────────────────────────────────── -->
+    <section class="card p-5" aria-labelledby="es-heading">
+      <div class="flex items-center gap-2.5 mb-4">
+        <h2 id="es-heading" class="text-base font-semibold m-0">Elasticsearch</h2>
+        @if (savedSection() === 'elasticsearch') {
+          <span class="saved-badge" aria-live="polite">Saved</span>
+        }
+      </div>
+
+      <form [formGroup]="esForm" (focusout)="onEsBlur()" novalidate>
+        <div class="field-row">
+          <div class="field field--grow">
+            <label for="es-host">Host <span class="required">*</span></label>
+            <input id="es-host" type="text" formControlName="host" placeholder="localhost" />
+          </div>
+          <div class="field field--port">
+            <label for="es-port">Port</label>
+            <input id="es-port" type="number" formControlName="port" />
+          </div>
+        </div>
+        <div class="field">
+          <label for="es-prefix">Index Prefix</label>
+          <input id="es-prefix" type="text" formControlName="indexPrefix" placeholder="migration" />
+        </div>
+        <div class="field-row">
+          <div class="field field--grow">
+            <label for="es-user">Username</label>
+            <input id="es-user" type="text" formControlName="username" autocomplete="username" />
+          </div>
+          <div class="field field--grow">
+            <label for="es-pass">Password</label>
+            <input id="es-pass" type="password" formControlName="password" autocomplete="current-password" />
+          </div>
+        </div>
+      </form>
+
+      <div class="test-row">
+        <button
+          class="btn-secondary"
+          type="button"
+          (click)="testEsConnection()"
+          [disabled]="esForm.invalid || esTestState() === 'testing'"
+        >
+          @if (esTestState() === 'testing') {
+            <app-spinner size="sm" />
+          }
+          Test Connection
+        </button>
+        @if (esTestState() === 'success') {
+          <span class="test-result test-result--ok">✓ {{ esTestMsg() }}</span>
+        } @else if (esTestState() === 'error') {
+          <span class="test-result test-result--err">✗ {{ esTestMsg() }}</span>
+        }
+      </div>
+    </section>
+
+    <!-- ── LLM Configuration ──────────────────────────────────── -->
+    <section class="card p-5" aria-labelledby="llm-heading">
+      <div class="flex items-center gap-2.5 mb-4">
+        <h2 id="llm-heading" class="text-base font-semibold m-0">LLM Configuration</h2>
+        @if (savedSection() === 'llm') {
+          <span class="saved-badge" aria-live="polite">Saved</span>
+        }
+      </div>
+
+      <form [formGroup]="llmForm" (focusout)="onLlmBlur()" novalidate>
+        <div class="field">
+          <label for="llm-provider">Provider</label>
+          <select id="llm-provider" formControlName="provider">
+            <option value="groq">Groq Cloud</option>
+            <option value="openai">OpenAI</option>
+            <option value="anthropic">Anthropic</option>
+            <option value="llama_cpp">Local (llama.cpp)</option>
+            <option value="vertex_ai">Vertex AI (GCP)</option>
+          </select>
+        </div>
+
+        @if (llmForm.value.provider === 'llama_cpp') {
+          <div class="field">
+            <label for="llm-base-url">llama-server URL</label>
+            <input
+              id="llm-base-url"
+              type="text"
+              formControlName="baseUrl"
+              autocomplete="off"
+              placeholder="http://host.docker.internal:8080/v1"
+            />
+            <p class="privacy-notice">
+              Nothing leaves your machine — requests go to your own llama-server.
+              Start it with <strong>--host 0.0.0.0</strong> so the backend container can reach it.
+            </p>
+          </div>
+        }
+
+        @if (llmForm.value.provider === 'vertex_ai') {
+          <div class="field">
+            <label for="llm-credentials-path">Service account key path</label>
+            <input
+              id="llm-credentials-path"
+              type="text"
+              formControlName="credentialsPath"
+              autocomplete="off"
+              placeholder=".agenticdbmigrator/gcp-credentials.json"
+            />
+            <p class="privacy-notice">
+              Drop your GCP service account JSON key file into the backend's
+              <strong>.agenticdbmigrator</strong> directory (already mounted into the
+              container) and enter its path here — the key itself is never sent through
+              this form or the browser.
+            </p>
+          </div>
+
+          <div class="field">
+            <label for="llm-gcp-project">GCP Project ID</label>
+            <input
+              id="llm-gcp-project"
+              type="text"
+              formControlName="gcpProject"
+              autocomplete="off"
+              placeholder="my-gcp-project"
+            />
+          </div>
+
+          <div class="field">
+            <label for="llm-gcp-location">GCP Location <span class="hint">(optional)</span></label>
+            <input
+              id="llm-gcp-location"
+              type="text"
+              formControlName="gcpLocation"
+              autocomplete="off"
+              placeholder="Leave blank to use us-central1"
+            />
+          </div>
+        }
+
+        <div class="field">
+          <label for="llm-key">
+            API Key
+            @if (llmForm.value.provider === 'llama_cpp') { <span class="hint">(not required for local llama.cpp)</span> }
+            @if (llmForm.value.provider === 'vertex_ai') { <span class="hint">(not used — Vertex AI authenticates via the service account key above)</span> }
+          </label>
+          <div class="input-reveal">
+            <input
+              id="llm-key"
+              [type]="showApiKey() ? 'text' : 'password'"
+              formControlName="apiKey"
+              autocomplete="off"
+              placeholder="sk-…"
+            />
+            <button
+              type="button"
+              class="btn-icon"
+              (click)="toggleApiKey()"
+              [attr.aria-label]="showApiKey() ? 'Hide API key' : 'Show API key'"
+            >
+              @if (showApiKey()) { 🙈 } @else { 👁 }
+            </button>
+          </div>
+          @if (llmForm.value.provider !== 'llama_cpp' && llmForm.value.provider !== 'vertex_ai') {
+            <p class="privacy-notice">
+              Schema metadata (table names, column types, relationships) will be sent to
+              <strong>{{ llmForm.value.provider }}</strong>.
+              No row data or credentials are ever included.
+            </p>
+          }
+        </div>
+
+        <div class="field">
+          <label for="llm-model">Model <span class="hint">(optional)</span></label>
+          <input
+            id="llm-model"
+            type="text"
+            formControlName="model"
+            [placeholder]="llmModelPlaceholder()"
+          />
+        </div>
+      </form>
+    </section>
+
+    <!-- ── Settings & Analysis ─────────────────────────────────── -->
+    <section class="card p-5" style="display: flex; flex-direction: column; gap: 1.25rem;">
+      <!-- Migration Settings -->
+      <div aria-labelledby="migration-heading">
+        <div class="flex items-center gap-2.5 mb-4">
+          <h2 id="migration-heading" class="text-base font-semibold m-0">Migration Settings</h2>
+          @if (savedSection() === 'migration') {
+            <span class="saved-badge" aria-live="polite">Saved</span>
+          }
+        </div>
+
+        <form [formGroup]="migrationForm" (focusout)="onMigrationBlur()" novalidate>
+          <div class="field-row">
+            <div class="field field--grow">
+              <label for="migration-batch-size">Batch Size</label>
+              <input id="migration-batch-size" type="number" min="1" formControlName="batchSize" />
+              <p class="hint">Rows fetched and written per batch during migration.</p>
+            </div>
+            <div class="field field--grow">
+              <label for="migration-sample-size">Spot-Check Sample Size</label>
+              <input id="migration-sample-size" type="number" min="1" formControlName="spotCheckSampleSize" />
+              <p class="hint">Rows per index sampled for field-by-field validation.</p>
+            </div>
+            <div class="field field--grow">
+              <label for="migration-shard-count">Shard Count</label>
+              <input id="migration-shard-count" type="number" min="1" formControlName="shardCount" />
+              <p class="hint">
+                Split each large table into this many concurrent PK-range workers. 1 = off.
+                Only applies to tables with a single numeric primary key.
+              </p>
+            </div>
+          </div>
+        </form>
+      </div>
+
+      <!-- Code Repository Analysis -->
+      <div aria-labelledby="code-insight-heading">
+        <div class="flex items-center gap-2.5 mb-1">
+          <h2 id="code-insight-heading" class="text-base font-semibold m-0">Code Repository Analysis</h2>
+          <span class="hint">(optional)</span>
+          @if (savedSection() === 'code_insight') {
+            <span class="saved-badge" aria-live="polite">Saved</span>
+          }
+        </div>
+        <p class="hint mb-4">
+          Scans stored procedures, .cs, and .edmx files to discover implied relationships.
+        </p>
+
+        <form [formGroup]="codeInsightForm" (focusout)="onCodeInsightBlur()" novalidate>
+          <div class="field">
+            <label for="ci-repo-path">Repository Path</label>
+            <input
+              id="ci-repo-path"
+              type="text"
+              formControlName="repoPath"
+              placeholder="/path/to/your/app/repo"
+            />
+          </div>
+
+          <div class="field">
+            <label>File types to scan</label>
+            <div class="checkbox-group">
+              <label class="checkbox-label">
+                <input type="checkbox" formControlName="scanCs" />
+                .cs (Dapper queries, LINQ, EF Fluent API)
+              </label>
+              <label class="checkbox-label">
+                <input type="checkbox" formControlName="scanEdmx" />
+                .edmx (Entity Framework model files)
+              </label>
+            </div>
+          </div>
+        </form>
+
+        <div class="test-row mt-2">
+          @if (scanState() === 'success') {
+            <span class="test-result test-result--ok">✓ Test Scan — {{ scanMsg() }}</span>
+          } @else if (scanState() === 'error') {
+            <span class="test-result test-result--err">✗ {{ scanMsg() }}</span>
+          }
+          <button
+            class="btn-secondary"
+            type="button"
+            (click)="testScan()"
+            [disabled]="!codeInsightForm.value.repoPath?.trim() || scanState() === 'scanning'"
+          >
+            @if (scanState() === 'scanning') {
+              <app-spinner size="sm" />
+            }
+            Test Scan
+          </button>
+        </div>
+      </div>
+
+      <!-- ── Start Analysis ─────────────────────────────────────── -->
+      <div class="actions mt-auto pt-4 border-t border-gray-100">
+        <button
+          class="btn-primary start-analysis-btn"
+          type="button"
+          (click)="startAnalysis()"
+          [disabled]="!canStartAnalysis()"
+        >
+          Start Analysis
+        </button>
+        @if (!canStartAnalysis()) {
+          <p class="actions__hint">Connect and test SQL Server to proceed.</p>
+        }
+        @if (analysisError()) {
+          <span class="test-result test-result--err">✗ {{ analysisError() }}</span>
+        }
+      </div>
+    </section>
+  </div>
+</div>

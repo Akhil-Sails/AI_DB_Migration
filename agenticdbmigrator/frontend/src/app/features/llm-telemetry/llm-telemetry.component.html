@@ -1,0 +1,183 @@
+<div class="telem-page w-full px-8 py-8">
+  <div class="telem-header">
+    <h1 class="page-title">LLM Telemetry</h1>
+    <div class="telem-controls">
+      <select
+        class="project-select"
+        [(ngModel)]="selectedProjectId"
+        (ngModelChange)="onProjectChange()"
+        aria-label="Filter by project"
+      >
+        <option value="">All Projects</option>
+        @for (p of projects(); track p.id) {
+          <option [value]="p.id">{{ p.name }}</option>
+        }
+      </select>
+      <button class="btn-secondary btn-sm" type="button" (click)="refresh()">Refresh</button>
+    </div>
+  </div>
+
+  <!-- ── Summary Cards ──────────────────────────────────────────── -->
+  @if (summary(); as s) {
+    <div class="summary-grid">
+      <div class="stat-card">
+        <span class="stat-label">Total Cost</span>
+        <span class="stat-value stat-value--accent">{{ formatCost(s.total_cost_usd) }}</span>
+      </div>
+      <div class="stat-card">
+        <span class="stat-label">Total Calls</span>
+        <span class="stat-value">{{ s.total_calls | number }}</span>
+      </div>
+      <div class="stat-card">
+        <span class="stat-label">Input Tokens</span>
+        <span class="stat-value">{{ s.total_input_tokens | number }}</span>
+      </div>
+      <div class="stat-card">
+        <span class="stat-label">Output Tokens</span>
+        <span class="stat-value">{{ s.total_output_tokens | number }}</span>
+      </div>
+    </div>
+
+    <!-- ── Breakdowns ──────────────────────────────────────────── -->
+    <div class="breakdown-row">
+      @if (s.by_call_type.length > 0) {
+        <section class="card p-4 breakdown-card" aria-labelledby="stage-heading">
+          <h2 id="stage-heading" class="breakdown-title">By Stage</h2>
+          <div class="mini-table-scroll">
+            <table class="mini-table">
+              <thead>
+                <tr><th>Stage</th><th class="num-col">Calls</th><th class="num-col">Cost</th></tr>
+              </thead>
+              <tbody>
+                @for (item of s.by_call_type; track item.call_type) {
+                  <tr>
+                    <td><span class="badge badge-stage">{{ item.call_type }}</span></td>
+                    <td class="num-col">{{ item.calls }}</td>
+                    <td class="num-col cost-cell">{{ formatCost(item.cost_usd) }}</td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        </section>
+      }
+
+      @if (s.by_provider.length > 0) {
+        <section class="card p-4 breakdown-card" aria-labelledby="provider-heading">
+          <h2 id="provider-heading" class="breakdown-title">By Provider / Model</h2>
+          <div class="mini-table-scroll">
+            <table class="mini-table">
+              <thead>
+                <tr><th>Provider</th><th>Model</th><th class="num-col">Calls</th><th class="num-col">Cost</th></tr>
+              </thead>
+              <tbody>
+                @for (item of s.by_provider; track ((item.provider ?? '') + (item.model ?? ''))) {
+                  <tr>
+                    <td><span class="badge badge-provider">{{ item.provider }}</span></td>
+                    <td class="model-cell">{{ item.model }}</td>
+                    <td class="num-col">{{ item.calls }}</td>
+                    <td class="num-col cost-cell">{{ formatCost(item.cost_usd) }}</td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        </section>
+      }
+
+      @if (s.by_project.length > 0) {
+        <section class="card p-4 breakdown-card" aria-labelledby="project-heading">
+          <h2 id="project-heading" class="breakdown-title">By Project</h2>
+          <div class="mini-table-scroll">
+            <table class="mini-table">
+              <thead>
+                <tr><th>Project</th><th class="num-col">Calls</th><th class="num-col">In Tokens</th><th class="num-col">Cost</th></tr>
+              </thead>
+              <tbody>
+                @for (item of s.by_project; track item.project_id) {
+                  <tr>
+                    <td><span class="badge badge-project">{{ item.project_name }}</span></td>
+                    <td class="num-col">{{ item.calls }}</td>
+                    <td class="num-col">{{ item.input_tokens | number }}</td>
+                    <td class="num-col cost-cell">{{ formatCost(item.cost_usd) }}</td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        </section>
+      }
+    </div>
+  }
+
+  <!-- ── Call Log ───────────────────────────────────────────────── -->
+  <section class="card mt-5" aria-labelledby="log-heading">
+    <div class="log-header p-4">
+      <h2 id="log-heading" class="breakdown-title m-0">Call Log</h2>
+      @if (total() > 0) {
+        <span class="hint">
+          {{ total() | number }} total · page {{ currentPage() }} of {{ totalPages() }}
+        </span>
+      }
+    </div>
+
+    @if (loading()) {
+      <div class="log-loading">
+        <app-spinner size="md" />
+      </div>
+    } @else if (error()) {
+      <p class="log-error">{{ error() }}</p>
+    } @else if (calls().length === 0) {
+      <p class="log-empty">No LLM calls recorded yet. Run an analysis to see cost data here.</p>
+    } @else {
+      <div class="table-scroll">
+        <table class="call-table">
+          <thead>
+            <tr>
+              <th>Time</th>
+              <th>Session</th>
+              <th>Stage</th>
+              <th>Provider / Model</th>
+              <th class="num-col">In Tokens</th>
+              <th class="num-col">Out Tokens</th>
+              <th class="num-col">Duration</th>
+              <th class="num-col">Cost</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (call of calls(); track call.id) {
+              <tr>
+                <td class="time-cell">{{ call.created_at | date:'MMM d, HH:mm:ss' }}</td>
+                <td class="session-cell" [title]="call.session_id">{{ call.session_id | slice:0:8 }}…</td>
+                <td><span class="badge badge-stage">{{ call.call_type }}</span></td>
+                <td class="provider-cell">{{ providerLabel(call) }}</td>
+                <td class="num-col">{{ call.input_tokens | number }}</td>
+                <td class="num-col">{{ call.output_tokens | number }}</td>
+                <td class="num-col">{{ call.duration_ms | number }}ms</td>
+                <td class="num-col cost-cell">{{ formatCost(call.cost_usd) }}</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+
+      @if (totalPages() > 1) {
+        <div class="pagination">
+          <button
+            class="btn-secondary btn-sm"
+            type="button"
+            (click)="prevPage()"
+            [disabled]="offset() === 0"
+          >← Prev</button>
+          <span class="hint">{{ currentPage() }} / {{ totalPages() }}</span>
+          <button
+            class="btn-secondary btn-sm"
+            type="button"
+            (click)="nextPage()"
+            [disabled]="currentPage() >= totalPages()"
+          >Next →</button>
+        </div>
+      }
+    }
+  </section>
+</div>

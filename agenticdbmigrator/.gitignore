@@ -1,0 +1,45 @@
+# Runtime state inside the data directory (databases, neo4j data, saved config)
+**/.agenticdbmigrator/*.db
+**/.agenticdbmigrator/neo4j_data/
+**/.agenticdbmigrator/runtime_config.json
+**/.agenticdbmigrator/gcp-credentials.json
+**/.agenticdbmigrator/*credentials*.json
+
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+.venv/
+venv/
+dist/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+htmlcov/
+.coverage
+
+# Node / Angular
+node_modules/
+frontend/dist/
+frontend/.angular/
+
+# Environment
+# .env
+*.env.local
+
+# Docker
+.docker/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# IDE
+.vscode/
+.idea/
+*.suo
+*.user
+*.db
+*.db-shm
+*.db-wal
+__pycache__/

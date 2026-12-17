@@ -1,0 +1,6 @@
+<span class="confidence-badge" [class]="'confidence-' + confidence()" [style.color]="config().colorVar">
+  @if (config().icon) {
+    <span class="confidence-icon" aria-hidden="true">{{ config().icon }}</span>
+  }
+  {{ config().label }}
+</span>

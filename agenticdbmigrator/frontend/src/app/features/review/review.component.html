@@ -1,0 +1,73 @@
+<div class="review-page">
+  <header class="review-header">
+    <div class="review-header__left">
+      <span class="review-eyebrow">TECH LEAD REVIEW</span>
+      <h1 class="review-title">AgenticDBMigrator — Mapping Review</h1>
+    </div>
+    <div class="review-counts">
+      <span class="count-pill count-pending">Pending ({{ pendingCount() }})</span>
+      <span class="count-pill count-approved">Approved ({{ approvedCount() }})</span>
+      @if (rejectedCount() > 0) {
+        <span class="count-pill count-rejected">Rejected ({{ rejectedCount() }})</span>
+      }
+      <button type="button" class="btn-primary" (click)="openApproveAllConfirm()" [disabled]="!canApproveAll()">
+        Approve All
+      </button>
+    </div>
+  </header>
+
+  @if (mappings().length === 0) {
+    <p class="empty-state">No proposed mappings yet.</p>
+  } @else {
+    <div class="mapping-list">
+      @for (mapping of mappings(); track mapping.mappingId; let i = $index) {
+        <div class="card-section">
+          <div class="card-section__label">
+            <span class="card-section__index">MAPPING CARD {{ i + 1 }}</span>
+            <span class="card-section__sep">|</span>
+            <span class="card-section__status"
+              [class.card-section__status--low]="(mapping.content.confidence ?? 'medium') === 'low'"
+              [class.card-section__status--approved]="mapping.status === 'approved'"
+              [class.card-section__status--rejected]="mapping.status === 'rejected'">
+              {{ mapping.status === 'approved' ? 'approved' :
+                 mapping.status === 'rejected' ? 'rejected' :
+                 (mapping.content.confidence ?? 'medium') === 'low' ? 'LOW CONFIDENCE' : 'in review' }}
+            </span>
+          </div>
+          <div #cardEl>
+            <app-mapping-card
+              [mapping]="mapping"
+              [waiting]="isWaiting(mapping.mappingId)"
+              (approve)="onApprove(mapping.mappingId)"
+              (reject)="onReject(mapping.mappingId)"
+              (submitFeedback)="onSubmitFeedback(mapping.mappingId, $event)"
+              (applyFields)="onApplyFields(mapping.mappingId, $event)"
+            />
+          </div>
+        </div>
+      }
+    </div>
+  }
+
+  @if (showApproveAllConfirm()) {
+    <div class="modal-overlay" (click)="cancelApproveAll()">
+      <div class="modal-dialog" role="dialog" aria-modal="true" aria-labelledby="approve-all-title" (click)="$event.stopPropagation()">
+        <h2 id="approve-all-title">Approve All Mappings</h2>
+        <p>
+          You're approving {{ pendingMappings().length }} mapping{{ pendingMappings().length === 1 ? '' : 's' }},
+          including {{ revisedPendingCount() }} revised since last review.
+        </p>
+        <ul class="approve-all-list">
+          @for (name of pendingMappingNames(); track name) {
+            <li>{{ name }}</li>
+          }
+        </ul>
+        <div class="modal-actions">
+          <button type="button" class="btn-secondary" (click)="cancelApproveAll()">Cancel</button>
+          <button type="button" class="btn-primary" (click)="confirmApproveAll()">Confirm</button>
+        </div>
+      </div>
+    </div>
+  }
+</div>
+

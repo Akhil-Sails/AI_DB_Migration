@@ -1,0 +1,28 @@
+version: "3.9"
+# Development override — hot-reload for both services
+# Usage: docker-compose -f docker-compose.yml -f docker-compose.dev.yml up
+
+services:
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+      target: development
+    volumes:
+      - ./backend:/app
+      - ./backend/.agenticdbmigrator:/app/.agenticdbmigrator
+    command: uv run uvicorn app.main:socket_app --host 0.0.0.0 --port 8000 --reload --reload-dir /app/app
+    environment:
+      - PYTHONDONTWRITEBYTECODE=1
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      target: development
+    volumes:
+      - ./frontend:/app
+      - /app/node_modules
+    ports: !override
+      - "4200:4200"
+    command: npx ng serve --host 0.0.0.0 --port 4200 --allowed-hosts
