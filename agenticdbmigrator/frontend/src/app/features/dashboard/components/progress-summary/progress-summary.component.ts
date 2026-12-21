@@ -88,6 +88,7 @@ export class ProgressSummaryComponent implements OnDestroy {
 
   readonly pausePopoverOpen = signal(false);
   readonly stopModalOpen = signal(false);
+  readonly actionError = signal('');
 
   readonly rowsTotal = computed(() =>
     this.dashboardSvc.tableStatuses().reduce((sum, t) => sum + (t.rowCount ?? 0), 0),
@@ -267,15 +268,26 @@ export class ProgressSummaryComponent implements OnDestroy {
   }
 
   confirmPause(): void {
+    this.requestPause(() => this.pausePopoverOpen.set(false));
+  }
+
+  private requestPause(close: () => void): void {
     const sessionId = this.dashboardSvc.sessionId();
     if (!sessionId) return;
+    this.actionError.set('');
     this.http
       .post(`${environment.apiUrl}/api/migration/pause`, { session_id: sessionId })
       .subscribe({
-        next: () => this.isPaused.set(true),
-        // 409: nothing is running any more (it finished or was already stopped); just close the popup
-        complete: () => this.pausePopoverOpen.set(false),
-        error: () => this.pausePopoverOpen.set(false),
+        next: () => { this.isPaused.set(true); close(); },
+        error: (err) => {
+          close();
+          // 409: the server has nothing running for this session (finished, failed, or the backend restarted).
+          // Resync so the panel shows the real state instead of silently doing nothing.
+          this.actionError.set(err?.status === 409
+            ? 'Nothing is running on the server for this session (it may have finished, failed or been restarted). Use Resume Migration to continue.'
+            : 'Could not pause the migration. Please try again.');
+          this.loadProgress(sessionId);
+        },
       });
   }
 
@@ -285,6 +297,7 @@ export class ProgressSummaryComponent implements OnDestroy {
     this.http
       .post(`${environment.apiUrl}/api/migration/resume`, { session_id: sessionId })
       .subscribe(() => {
+        this.actionError.set('');
         this.isPaused.set(false);
         this.isRunning.set(true);
         this.startedAt = Date.now();
@@ -300,15 +313,7 @@ export class ProgressSummaryComponent implements OnDestroy {
   }
 
   confirmStop(): void {
-    const sessionId = this.dashboardSvc.sessionId();
-    if (!sessionId) return;
-    this.http
-      .post(`${environment.apiUrl}/api/migration/pause`, { session_id: sessionId })
-      .subscribe({
-        next: () => this.isPaused.set(true),
-        complete: () => this.stopModalOpen.set(false),
-        error: () => this.stopModalOpen.set(false),
-      });
+    this.requestPause(() => this.stopModalOpen.set(false));
   }
 
   onStopDialogKeydown(event: KeyboardEvent): void {

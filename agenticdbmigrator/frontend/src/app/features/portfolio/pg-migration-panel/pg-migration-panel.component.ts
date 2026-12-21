@@ -4,6 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { HttpClient } from '@angular/common/http';
 import { RouterLink } from '@angular/router';
 import { environment } from '../../../../environments/environment';
+import { tableIssues } from '../../../shared/pg-table-issues';
 
 interface PgConn { host: string; port: number; database: string; username: string; password: string; schema_name: string; }
 interface ColMap { source: string; dest: string | null; confidence: string; type_level: string; issues: string[]; }
@@ -27,6 +28,7 @@ interface DestTable { name: string; columns: { name: string }[]; }
 export class PgMigrationPanelComponent implements OnInit {
   private http = inject(HttpClient);
   api = `${environment.apiUrl}/api/pg`;
+  readonly issues = tableIssues;
 
   open = signal(false);
   tab = signal<'connection' | 'compare' | 'mapping'>('connection');

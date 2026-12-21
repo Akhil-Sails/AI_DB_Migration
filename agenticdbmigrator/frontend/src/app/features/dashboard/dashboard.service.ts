@@ -8,6 +8,7 @@ import { ErGraph } from '../er-diagram/er-diagram.service';
 import { SocketService } from '../../core/services/socket.service';
 import { PipelineService } from '../../core/services/pipeline.service';
 import { environment } from '../../../environments/environment';
+import { MappedTable, tableIssues } from '../../shared/pg-table-issues';
 
 export const SESSION_ID_STORAGE_KEY = 'agenticdb_session_id';
 
@@ -17,6 +18,8 @@ export interface TableStatus {
   status: string;
   lastUpdated: string;
   progress?: number;
+  /** Why this table is likely to fail loading (PostgreSQL mapping); absent when it looks fine. */
+  warning?: string;
 }
 
 const STATUS_ORDER: Record<string, number> = {
@@ -222,6 +225,9 @@ export class DashboardService {
     this.http
       .get<{ data: ErGraph }>(`${environment.apiUrl}/api/schema/er-diagram`, {
         params: { session_id: sid },
+        // Silent: this runs as soon as a session id exists, which on a new analysis is BEFORE the schema is
+        // extracted, so a 404 ("Schema not analyzed") is expected. The first node_status_changed event retries.
+        context: new HttpContext().set(SILENT_ERROR, true),
       })
       .subscribe({
         next: (r) => {
@@ -263,7 +269,7 @@ export class DashboardService {
           this.dest.set(pg ? 'postgresql' : 'elasticsearch');
           if (!pg) return of(null);
           return forkJoin({
-            mapping: this.http.get<{ data: { tables: { source: string; status: string }[] } }>(`${api}/api/pg/mapping`, quiet),
+            mapping: this.http.get<{ data: { tables: ({ source: string } & MappedTable)[] } }>(`${api}/api/pg/mapping`, quiet),
             progress: this.http.get<{ data: { tables: { table_name: string; completed_at: string | null }[] } }>(
               `${api}/api/migration/progress`, { ...quiet, params: { session_id: sid } }),
           });
@@ -273,12 +279,15 @@ export class DashboardService {
       .subscribe((r) => {
         if (!r) return;
         const decision = new Map(r.mapping.data.tables.map((t) => [t.source, t.status]));
+        const issues = new Map(r.mapping.data.tables.map((t) => [t.source, tableIssues(t)]));
         const loaded = new Set(r.progress.data.tables.filter((t) => t.completed_at).map((t) => t.table_name));
         this.tableStatuses.update((rows) =>
           rows.map((row) => {
             const d = decision.get(row.tableName);
             const status = loaded.has(row.tableName) ? 'migrated' : d === 'approved' || d === 'excluded' ? d : row.status;
-            return { ...row, status };
+            // A table that already loaded has nothing left to warn about.
+            const warning = loaded.has(row.tableName) ? '' : (issues.get(row.tableName) ?? []).join('. ');
+            return { ...row, status, warning: warning || undefined };
           }),
         );
       });

@@ -72,6 +72,7 @@
           <button type="button" class="btn-danger" (click)="openStopModal()">Stop</button>
         }
       </div>
+      @if (actionError()) { <p class="progress-summary__start-message" role="alert">{{ actionError() }}</p> }
     }
   </div>
 

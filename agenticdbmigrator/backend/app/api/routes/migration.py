@@ -307,6 +307,8 @@ def _promote_queued_runs() -> None:
 
 
 def _start_background_migration(session_id: str) -> None:
+    if migration_state.is_running(session_id):  # never two runs of one session (e.g. a queued session promoted twice)
+        return
     migration_state.clear_paused(session_id)
     task = asyncio.create_task(_run_migration_background(session_id))
     migration_state.register_task(session_id, task)
@@ -325,6 +327,17 @@ async def get_risk_report(session_id: str) -> dict:
 async def start_migration(
     body: MigrationActionRequest, db_session: AsyncSession = Depends(get_db)
 ) -> dict:
+    # The checks below take seconds (destination schema read), so a second click would otherwise pass
+    # the "already running" test and start a second copy of the same run.
+    if not migration_state.claim_start(body.session_id):
+        raise HTTPException(status_code=409, detail="Migration already in progress")
+    try:
+        return await _start_migration(body, db_session)
+    finally:
+        migration_state.release_start(body.session_id)
+
+
+async def _start_migration(body: MigrationActionRequest, db_session: AsyncSession) -> dict:
     session_id = body.session_id
     if migration_state.is_running(session_id):
         raise HTTPException(status_code=409, detail="Migration already in progress")

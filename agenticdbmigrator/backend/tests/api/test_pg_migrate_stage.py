@@ -115,3 +115,13 @@ async def test_pg_migrate_stops_between_tables_and_resumes_without_reloading(db_
 
     assert seen["skip"] == {"dbo.A": 5}  # A is not copied again
     assert [c.kwargs["stage"] for c in stage_changed.call_args_list] == ["VALIDATE", "COMPLETE"]
+
+
+def test_a_second_start_is_refused_while_the_first_is_still_being_checked() -> None:
+    from app.services import migration_state
+
+    assert migration_state.claim_start("sess-dbl") is True
+    assert migration_state.claim_start("sess-dbl") is False  # second click while the first checks the destination
+    migration_state.release_start("sess-dbl")
+    assert migration_state.claim_start("sess-dbl") is True  # free again once the first start has finished
+    migration_state.release_start("sess-dbl")

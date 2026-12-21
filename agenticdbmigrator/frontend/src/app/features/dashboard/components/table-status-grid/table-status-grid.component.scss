@@ -71,6 +71,14 @@
     }
   }
 
+  // Warning symbol next to a table that is likely to fail loading; the reason is its hover text.
+  &__warn {
+    margin-right: 6px;
+    color: var(--color-warning);
+    font-size: 0.9rem;
+    cursor: help;
+  }
+
   &__cell {
     padding: 10px 12px;
     font-size: 0.8rem;

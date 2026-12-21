@@ -39,7 +39,12 @@
         (keydown.enter)="onRowClick(row, $event)"
         [attr.aria-label]="row.tableName + ': ' + row.status"
       >
-        <span class="tsg__cell tsg__cell--name">{{ row.tableName }}</span>
+        <span class="tsg__cell tsg__cell--name">
+          @if (row.warning) {
+            <span class="tsg__warn" role="img" [attr.aria-label]="'Warning: ' + row.warning" [title]="row.warning">⚠</span>
+          }
+          {{ row.tableName }}
+        </span>
         <span class="tsg__cell tsg__cell--rows">{{ row.rowCount | number }}</span>
         <span class="tsg__cell tsg__cell--status">
           <app-status-badge

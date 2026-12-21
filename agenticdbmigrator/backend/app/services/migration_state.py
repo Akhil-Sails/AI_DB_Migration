@@ -24,6 +24,21 @@ def is_running(session_id: str) -> bool:
     return task is not None and not task.done()
 
 
+_starting: set[str] = set()
+
+
+def claim_start(session_id: str) -> bool:
+    """True if the caller may start this session's run: it is not running and no other start is in flight."""
+    if is_running(session_id) or session_id in _starting:
+        return False
+    _starting.add(session_id)
+    return True
+
+
+def release_start(session_id: str) -> None:
+    _starting.discard(session_id)
+
+
 def get_running_count() -> int:
     return sum(1 for task in _running_tasks.values() if not task.done())
 

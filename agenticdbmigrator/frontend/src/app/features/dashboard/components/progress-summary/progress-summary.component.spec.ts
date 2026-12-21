@@ -52,6 +52,8 @@ describe('ProgressSummaryComponent', () => {
   });
 
   afterEach(() => {
+    // DashboardService fires these on any session id; they are not what this spec tests.
+    httpMock.match((r) => /\/api\/(schema\/er-diagram|pipeline\/state|migration\/risk-report)$/.test(r.url));
     httpMock.verify();
     TestBed.resetTestingModule();
   });
@@ -153,6 +155,25 @@ describe('ProgressSummaryComponent', () => {
 
     expect(fixture.componentInstance.isPaused()).toBe(true);
     expect(fixture.componentInstance.pausePopoverOpen()).toBe(false);
+  });
+
+  it.each([['pause'], ['stop']])('%s with nothing running (409) closes the dialog, says why and resyncs to Resume', (kind) => {
+    pipelineSvc.setStage('MIGRATE');
+    fixture.detectChanges();
+    flushProgress(); // the panel believes it is running
+    fixture.detectChanges();
+
+    if (kind === 'pause') { fixture.componentInstance.togglePausePopover(); fixture.componentInstance.confirmPause(); }
+    else { fixture.componentInstance.openStopModal(); fixture.componentInstance.confirmStop(); }
+    httpMock.expectOne(`${environment.apiUrl}/api/migration/pause`)
+      .flush({ detail: 'No migration in progress' }, { status: 409, statusText: 'Conflict' });
+    flushProgress({ is_running: false, tables: [{ table_name: 'orders', rows_completed: 5 }] }); // idle, with work already done
+    fixture.detectChanges();
+
+    expect(fixture.componentInstance.pausePopoverOpen()).toBe(false);
+    expect(fixture.componentInstance.stopModalOpen()).toBe(false);
+    expect(fixture.componentInstance.actionError()).toContain('Nothing is running');
+    expect(fixture.nativeElement.textContent).toContain('Resume Migration');
   });
 
   it('shows Resume when paused', () => {

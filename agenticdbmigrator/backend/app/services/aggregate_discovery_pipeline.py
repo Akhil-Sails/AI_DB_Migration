@@ -19,7 +19,7 @@ from typing import Any
 from uuid import uuid4
 
 _PROVIDER_DEFAULT_MODEL = {
-    "groq": "llama-3.1-8b-instant",
+    "groq": "openai/gpt-oss-20b",
     "openai": "gpt-4o-mini",
     "anthropic": "claude-haiku-4-5-20251001",
 }

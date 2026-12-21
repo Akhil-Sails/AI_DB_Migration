@@ -42,7 +42,7 @@
           <div class="chips">
             @for (k of keys(r.summary); track k) { <span class="chip">{{ k.replaceAll('_', ' ') }}: <b>{{ r.summary[k] }}</b></span> }
           </div>
-          <table class="grid">
+          <table class="pg-grid">
             <tr><th>Source table</th><th>Destination</th><th>Status</th><th>Notes</th></tr>
             @for (t of r.tables; track t.source) {
               <tr><td>{{ t.source }}</td><td>{{ t.destination || '—' }}</td><td>{{ t.status.replaceAll('_', ' ') }}</td>
@@ -86,12 +86,13 @@
               <button class="b" [disabled]="busy()" (click)="createTables(unmatched())" title="CREATE TABLE in the destination for every shown table that has no destination, then map it">Create new tables for the {{ unmatched().length }} unmatched shown</button>
             }
           </div>
-          <table class="grid">
+          <table class="pg-grid">
             <tr><th>Source</th><th>Destination</th><th>Match</th><th>Status</th><th></th></tr>
             @if (!shown().length) { <tr><td colspan="5" class="muted">No tables with status “{{ filter }}”. <a class="lnk" (click)="filter = 'all'">Show all</a></td></tr> }
             @for (t of shown(); track t.source) {
               <tr [class.dim]="t.status === 'excluded'">
                 <td><a (click)="toggle(t)" class="lnk">{{ expanded() === t.source ? '▾' : '▸' }} {{ t.source }}</a>
+                  @if (issues(t).length) { <span class="warn" role="img" [title]="issues(t).join('. ')" [attr.aria-label]="'Warning: ' + issues(t).join('. ')">⚠</span> }
                   @if (t.looks_like_backup) { <span class="tag">backup-like</span> } @if (!t.source_has_pk) { <span class="tag">no PK</span> }</td>
                 <td>
                   <select [ngModel]="t.dest || ''" (ngModelChange)="setDest(t, $event)" [disabled]="busy() || !m.destination_schema_exists">
@@ -113,7 +114,7 @@
                 <tr class="detail"><td colspan="5">
                   @if (t.dest_required_unmapped.length) { <div class="warn">NOT NULL destination columns with no source: {{ t.dest_required_unmapped.join(', ') }}</div> }
                   @if (t.reason) { <div class="muted">{{ t.reason }}</div> }
-                  <table class="grid inner">
+                  <table class="pg-grid inner">
                     <tr><th>Source column</th><th>Destination column</th><th>Match</th><th>Type</th><th>Issues</th></tr>
                     @for (c of t.columns; track c.source) {
                       <tr>
