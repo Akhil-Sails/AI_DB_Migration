@@ -3,6 +3,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.db import Project
 from app.repositories.migration_runs import MigrationRunRepository
 from app.repositories.action_items import ActionItemRepository
+from app.services.pipeline_stage import STAGE_ORDER, resolve_stage
 
 PIPELINE_STAGES = ["readiness", "analyze", "resolve", "map", "migrate"]
 # "completed_with_issues": the migration itself finished and validation ran, but found
@@ -55,6 +56,13 @@ async def get_project_portfolio_card(db: AsyncSession, project: Project) -> dict
         progress = int((completed_stages / len(PIPELINE_STAGES)) * 100)
         
         if active_run.session_id:
+            # The artifact count above is coarse (5 buckets); the pipeline stage is the real position.
+            try:
+                stage = await resolve_stage(active_run.session_id)
+            except Exception:  # shortcut: a broken checkpoint falls back to the coarse figure
+                stage = None
+            if stage in STAGE_ORDER:
+                progress = int(STAGE_ORDER.index(stage) / (len(STAGE_ORDER) - 1) * 100)
             # We typically care about tech_lead action items in the portfolio overview
             pending_items = await action_repo.get_pending_count(role="tech_lead", session_id=active_run.session_id)
             

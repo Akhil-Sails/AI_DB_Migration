@@ -11,6 +11,7 @@ import {
   inject,
   signal,
 } from '@angular/core';
+import { DestinationService } from '../../../../core/services/destination.service';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { environment } from '../../../../../environments/environment';
 import { PipelineService } from '../../../../core/services/pipeline.service';
@@ -47,6 +48,7 @@ interface RiskReportItem {
   imports: [DecimalPipe],
 })
 export class ProgressSummaryComponent implements OnDestroy {
+  readonly dest = inject(DestinationService);
   private http = inject(HttpClient);
   private socket = inject(SocketService);
   private pipelineSvc = inject(PipelineService);
@@ -74,6 +76,11 @@ export class ProgressSummaryComponent implements OnDestroy {
   // True on fresh arrival at MIGRATE stage — no checkpoints yet, not running, not paused.
   readonly migrationNeverStarted = computed(
     () => !this.isRunning() && !this.isPaused() && !this.hasCheckpoints(),
+  );
+
+  // Every table loaded and nothing running or paused: the pre-migration report and Pause/Stop no longer apply.
+  readonly migrationComplete = computed(
+    () => !this.isRunning() && !this.isPaused() && this.tablesTotal() > 0 && this.tablesComplete() >= this.tablesTotal(),
   );
 
   readonly riskReport = signal<RiskReportItem[] | null>(null);
@@ -145,6 +152,7 @@ export class ProgressSummaryComponent implements OnDestroy {
         this.isPaused.set(p.is_paused);
         this.tablesTotal.set(p.tables_total);
         this.tablesComplete.set(p.tables_complete);
+        this.dashboardSvc.migrationDone.set(this.migrationComplete() ? { done: p.tables_complete, total: p.tables_total } : null);
 
         // If it's not running, not paused, and no tables have started migrating rows,
         // it's considered "never started".
@@ -263,9 +271,11 @@ export class ProgressSummaryComponent implements OnDestroy {
     if (!sessionId) return;
     this.http
       .post(`${environment.apiUrl}/api/migration/pause`, { session_id: sessionId })
-      .subscribe(() => {
-        this.isPaused.set(true);
-        this.pausePopoverOpen.set(false);
+      .subscribe({
+        next: () => this.isPaused.set(true),
+        // 409: nothing is running any more (it finished or was already stopped); just close the popup
+        complete: () => this.pausePopoverOpen.set(false),
+        error: () => this.pausePopoverOpen.set(false),
       });
   }
 
@@ -294,9 +304,10 @@ export class ProgressSummaryComponent implements OnDestroy {
     if (!sessionId) return;
     this.http
       .post(`${environment.apiUrl}/api/migration/pause`, { session_id: sessionId })
-      .subscribe(() => {
-        this.isPaused.set(true);
-        this.stopModalOpen.set(false);
+      .subscribe({
+        next: () => this.isPaused.set(true),
+        complete: () => this.stopModalOpen.set(false),
+        error: () => this.stopModalOpen.set(false),
       });
   }
 

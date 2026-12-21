@@ -33,6 +33,36 @@
   }
 }
 
+.bulk-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.5rem 1rem;
+  border-bottom: 1px solid var(--color-border-subtle);
+  background: var(--color-surface-elevated);
+  font-size: 0.8rem;
+
+  .bulk-all { display: flex; align-items: center; gap: 0.4rem; cursor: pointer; }
+
+  .bulk-approve {
+    padding: 4px 10px;
+    border: none;
+    border-radius: 6px;
+    background: var(--color-accent);
+    color: #fff;
+    font-size: 0.75rem;
+    font-weight: 600;
+    cursor: pointer;
+    white-space: nowrap;
+
+    &:disabled { opacity: 0.4; cursor: not-allowed; }
+  }
+}
+
+.item-meta__left { display: flex; align-items: center; gap: 0.5rem; }
+.item-check { cursor: pointer; }
+
 .queue-list {
   flex: 1;
   overflow-y: auto;

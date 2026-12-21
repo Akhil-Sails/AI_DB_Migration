@@ -51,7 +51,7 @@
   &__popover {
     position: absolute;
     bottom: calc(100% + 8px);
-    right: 0;
+    left: 0; // the Pause button sits at the panel's left edge; a right-anchored popup ran off-screen
     width: 240px;
     padding: 12px;
     background: var(--color-surface);

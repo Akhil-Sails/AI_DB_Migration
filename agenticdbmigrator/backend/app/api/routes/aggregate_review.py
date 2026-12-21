@@ -201,6 +201,43 @@ async def decide_orphan(
     return {"data": {"aggregate_id": aggregate_id, "decision": body.decision}}
 
 
+class OrphanBulkDecideRequest(BaseModel):
+    decision: str  # "include" | "skip"
+    aggregate_ids: list[str] | None = None  # None = every orphan still undecided
+
+
+@router.post("/{session_id}/orphans/decide")
+async def decide_orphans(
+    session_id: str,
+    body: OrphanBulkDecideRequest,
+    db_session: AsyncSession = Depends(get_db),
+) -> dict:
+    """Decide many orphaned aggregates at once, the same effect as /orphan/{id}/decide on each.
+
+    "include" uses the default standalone index name (the table name, lower-cased, dots → underscores),
+    as the per-table box does until it is edited. Already-decided and unknown ids are ignored.
+    """
+    if body.decision not in ("include", "skip"):
+        raise HTTPException(status_code=422, detail="decision must be 'include' or 'skip'")
+
+    repo = AggregateDefinitionRepository(db_session)
+    chosen = set(body.aggregate_ids) if body.aggregate_ids is not None else None
+    include = body.decision == "include"
+    decided: list[str] = []
+    for row in await repo.list_for_session(session_id):
+        if not row.orphaned or row.status != "orphaned" or (chosen is not None and row.id not in chosen):
+            continue
+        await repo.update(row.id, session_id, AggregateDefinitionUpdate(
+            status="proposed" if include else "skip",
+            orphaned=not include,
+            skip=not include,
+            index_name=row.aggregate_root.lower().replace(".", "_") if include else None,
+        ))
+        decided.append(row.id)
+    await db_session.commit()
+    return {"data": {"decision": body.decision, "decided_ids": decided}}
+
+
 async def _emit_discovery_error(session_id: str, exc: Exception) -> None:
     from app.api.websocket.server import sio
     from app.api.routes.schema import _friendly_error

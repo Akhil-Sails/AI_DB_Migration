@@ -320,6 +320,29 @@ async def test_approve_all_approves_eligible_mappings(
     mock_graph.ainvoke.assert_awaited_once()
 
 
+async def test_approve_all_with_ids_approves_only_the_chosen_pending_mappings(
+    mapping_client: AsyncClient, db_session: AsyncSession
+) -> None:
+    repo = MappingVersionRepository(db_session)
+    for mid in ("map-1", "map-2", "map-3"):
+        await repo.create(MappingVersionCreate(
+            mapping_id=mid, session_id="sess-sel", version_number=1, content={}, status="pending_review",
+        ))
+    await db_session.commit()
+
+    with (
+        patch("app.api.routes.mappings.get_pipeline_graph") as mock_get_graph,
+        patch("app.api.websocket.events.emit_action_item_status_changed", new=AsyncMock()),
+    ):
+        mock_get_graph.return_value = AsyncMock()
+        response = await mapping_client.post(
+            "/api/mappings/approve-all", json={"session_id": "sess-sel", "mapping_ids": ["map-1", "map-3", "nope"]}
+        )
+
+    assert set(response.json()["data"]["approved_mapping_ids"]) == {"map-1", "map-3"}
+    assert await repo.all_approved("sess-sel") is False  # map-2 was not chosen, so it stays pending
+
+
 async def test_approve_all_handles_no_mappings(mapping_client: AsyncClient) -> None:
     with patch("app.api.routes.mappings.get_pipeline_graph") as mock_get_graph:
         mock_graph = AsyncMock()

@@ -1,0 +1,10 @@
+# Demo-only SQL Server with sample data. Throwaway credentials, local use only.
+services:
+  demo-sqlserver:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    container_name: demo-sqlserver
+    ports: ["1434:1433"]
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_SA_PASSWORD: "Dm0!otBfIsFnV7qC"
+    volumes: ["./seed.sql:/seed.sql:ro"]

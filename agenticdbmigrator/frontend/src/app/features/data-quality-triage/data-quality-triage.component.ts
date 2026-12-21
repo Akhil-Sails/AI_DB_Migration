@@ -1,4 +1,5 @@
-import { Component, OnInit, signal } from '@angular/core';
+import { inject, Component, OnInit, signal } from '@angular/core';
+import { DestinationService } from '../../core/services/destination.service';
 import { CommonModule } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
 import { environment } from '../../../environments/environment';
@@ -19,6 +20,7 @@ interface DataQualityIssue {
   styleUrls: ['./data-quality-triage.component.scss']
 })
 export class DataQualityTriageComponent implements OnInit {
+  readonly dest = inject(DestinationService);
   issues = signal<DataQualityIssue[]>([]);
   loading = signal(true);
   error = signal<string | null>(null);

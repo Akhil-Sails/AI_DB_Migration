@@ -17,6 +17,7 @@ from pathlib import Path
 from loguru import logger
 
 from app.core.config import settings
+from app.services.sqlserver_odbc import odbc_query
 from app.models.schemas import (
     CodeInsightConfig,
     ElasticsearchConnectionConfig,
@@ -133,10 +134,7 @@ def get_sqlserver_url() -> str:
         host=host,
         port=config.port,
         database=config.database,
-        query={
-            "driver": "ODBC Driver 18 for SQL Server",
-            "TrustServerCertificate": "yes",
-        },
+        query=odbc_query(config.driver, config.encrypt),
     ).render_as_string(hide_password=False)
 
 

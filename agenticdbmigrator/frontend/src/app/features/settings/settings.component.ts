@@ -1,17 +1,18 @@
 import { Component, DestroyRef, computed, inject, signal } from '@angular/core';
 import { ReactiveFormsModule, FormControl, FormGroup, Validators } from '@angular/forms';
 import { Router, ActivatedRoute } from '@angular/router';
-import { switchMap } from 'rxjs';
+import { merge, of, switchMap, tap } from 'rxjs';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { SpinnerComponent } from '../../shared/components/spinner/spinner.component';
 import { PipelineService } from '../../core/services/pipeline.service';
+import { DestinationService } from '../../core/services/destination.service';
 import { SettingsService, type CodeInsightConfig } from './settings.service';
 import { SocketService } from '../../core/services/socket.service';
 import { DashboardService } from '../dashboard/dashboard.service';
 
 export type TestState = 'idle' | 'testing' | 'success' | 'saved' | 'error';
 export type ScanState = 'idle' | 'scanning' | 'success' | 'error';
-type SavedSection = 'sqlserver' | 'elasticsearch' | 'llm' | 'migration' | 'code_insight' | null;
+type SavedSection = 'sqlserver' | 'elasticsearch' | 'postgresql' | 'llm' | 'migration' | 'code_insight' | null;
 
 @Component({
   selector: 'app-settings',
@@ -37,6 +38,8 @@ export class SettingsComponent {
     database: new FormControl('', { nonNullable: true, validators: Validators.required }),
     username: new FormControl('', { nonNullable: true }),
     password: new FormControl('', { nonNullable: true }),
+    // Off for an old SQL Server (2008) that cannot do TLS 1.2.
+    encrypt:  new FormControl(true, { nonNullable: true }),
   });
 
   readonly esForm = new FormGroup({
@@ -46,6 +49,21 @@ export class SettingsComponent {
     username:    new FormControl('', { nonNullable: true }),
     password:    new FormControl('', { nonNullable: true }),
   });
+
+  readonly pgForm = new FormGroup({
+    host:       new FormControl('', { nonNullable: true, validators: Validators.required }),
+    port:       new FormControl(5432, { nonNullable: true, validators: Validators.required }),
+    database:   new FormControl('', { nonNullable: true, validators: Validators.required }),
+    schemaName: new FormControl('public', { nonNullable: true }),
+    username:   new FormControl('', { nonNullable: true }),
+    password:   new FormControl('', { nonNullable: true }),
+  });
+
+  // The destination choice lives in the browser; portfolio reads it when creating a project.
+  private destSvc = inject(DestinationService);
+  readonly destination = this.destSvc.engine;
+  readonly pgTestState = signal<TestState>('idle');
+  readonly pgTestMsg   = signal('');
 
   readonly llmForm = new FormGroup({
     provider:        new FormControl('groq', { nonNullable: true }),
@@ -69,6 +87,13 @@ export class SettingsComponent {
     scanEdmx:    new FormControl(true, { nonNullable: true }),
   });
 
+  // Required before a migration can be created; the project does not exist until the user confirms.
+  readonly migrationName = new FormControl('', { nonNullable: true, validators: Validators.required });
+  readonly confirmOpen = signal(false);
+  readonly starting = signal(false);
+  private readonly formsTick = signal(0);
+  private createdId?: string;
+
   readonly sqlTestState  = signal<TestState>('idle');
   readonly esTestState   = signal<TestState>('idle');
   readonly sqlTestMsg    = signal('');
@@ -89,6 +114,25 @@ export class SettingsComponent {
   );
 
   constructor() {
+    merge(this.migrationName.valueChanges, this.pgForm.valueChanges, this.esForm.valueChanges)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe(() => this.formsTick.update((n) => n + 1));
+
+    this.settingsSvc.getPgConfig()
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (cfg) => {
+          if (cfg?.host) {
+            this.pgForm.patchValue(
+              { host: cfg.host, port: cfg.port, database: cfg.database, schemaName: cfg.schema_name, username: cfg.username },
+              { emitEvent: false },
+            );
+            this.formsTick.update((n) => n + 1);
+          }
+        },
+        error: () => { /* nothing saved yet */ },
+      });
+
     this.settingsSvc.getCodeInsightConfig()
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
@@ -116,7 +160,7 @@ export class SettingsComponent {
             // Patch without emitting valueChanges so we don't trigger the
             // "form changed" reset below.
             this.sqlForm.patchValue(
-              { host: cfg.host, port: cfg.port, database: cfg.database, username: cfg.username },
+              { host: cfg.host, port: cfg.port, database: cfg.database, username: cfg.username, encrypt: cfg.encrypt ?? true },
               { emitEvent: false },
             );
             // 'saved' state: credentials were stored and previously verified —
@@ -207,6 +251,34 @@ export class SettingsComponent {
     this.esTestState.set('idle');
   }
 
+  setDestination(value: string): void { this.destSvc.set(value); }
+
+  onPgBlur(): void {
+    if (this.pgForm.invalid) return;
+    this.settingsSvc.savePgConfig(this.pgForm.getRawValue())
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({ next: () => this._markSaved('postgresql') });
+    this.pgTestState.set('idle');
+  }
+
+  testPgConnection(): void {
+    if (this.pgForm.invalid) return;
+    this.pgTestState.set('testing');
+    this.settingsSvc.savePgConfig(this.pgForm.getRawValue())
+      .pipe(switchMap(() => this.settingsSvc.testPgConnection()), takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (r) => {
+          const missing = (r.missing_extensions ?? []).join(', ');
+          this.pgTestState.set(r.success && r.version_ok ? 'success' : 'error');
+          this.pgTestMsg.set(
+            !r.success ? (r.error ?? 'Connection failed')
+              : `PostgreSQL ${r.version}` + (r.version_ok ? '' : ' — 18.x required') + (missing ? ` — missing extensions: ${missing}` : ' — extensions OK'),
+          );
+        },
+        error: () => { this.pgTestState.set('error'); this.pgTestMsg.set('Connection failed'); },
+      });
+  }
+
   onLlmBlur(): void {
     this.settingsSvc.saveLlm(this.llmForm.getRawValue())
       .pipe(takeUntilDestroyed(this.destroyRef))
@@ -255,12 +327,56 @@ export class SettingsComponent {
       });
   }
 
-  startAnalysis(): void {
-    if (!this.canStartAnalysis()) return;
+  /** Everything required before a migration may be created: a name, a tested source, a filled-in destination. */
+  canReview(): boolean {
+    this.formsTick(); // forms are not signals; this makes the zoneless view re-evaluate when they change
+    const destOk = this.destination() === 'postgresql' ? this.pgForm.valid : this.esForm.valid;
+    // 'success' only: a stored-but-never-tested source must be tested before a migration can be confirmed.
+    return this.migrationName.value.trim().length > 0 && this.sqlTestState() === 'success' && destOk;
+  }
+
+  /** Step 1: nothing is created yet — just show the user what they are about to start. */
+  reviewAndStart(): void {
+    if (!this.canReview()) return;
     this.analysisError.set(null);
-    const projectId = this.route.snapshot.queryParams['project_id'];
-    this.settingsSvc.startAnalysis(projectId)
-      .pipe(takeUntilDestroyed(this.destroyRef))
+    this.confirmOpen.set(true);
+  }
+
+  /** The settings the user reviewed, without any secrets (passwords / API keys are never copied). */
+  private _snapshot() {
+    const sql = this.sqlForm.getRawValue();
+    const dest = this.destination() === 'postgresql'
+      ? (({ host, port, database, schemaName, username }) => ({ engine: 'PostgreSQL', host, port, database, schema: schemaName, username }))(this.pgForm.getRawValue())
+      : (({ host, port, indexPrefix, username }) => ({ engine: 'Elasticsearch', host, port, index_prefix: indexPrefix, username }))(this.esForm.getRawValue());
+    const llm = this.llmForm.getRawValue();
+    const ci = this._buildCodeInsightConfig();
+    return {
+      source: { engine: 'SQL Server', host: sql.host, port: sql.port, database: sql.database, username: sql.username },
+      destination: dest,
+      llm: { provider: llm.provider, model: llm.model, base_url: llm.baseUrl, gcp_project: llm.gcpProject, gcp_location: llm.gcpLocation },
+      migration: (({ batchSize, spotCheckSampleSize, shardCount }) => ({
+        batch_size: batchSize, spot_check_sample_size: spotCheckSampleSize, shard_count: shardCount,
+      }))(this.migrationForm.getRawValue()),
+      code_insight: { repo_path: ci.repo_path, file_types: ci.file_types },
+    };
+  }
+
+  /** Step 2: the user confirmed — only now is the project created and the analysis started. */
+  confirmAndStart(): void {
+    if (!this.canReview() || this.starting()) return;
+    this.starting.set(true);
+    const existing = (this.route.snapshot.queryParams['project_id'] as string | undefined) ?? this.createdId;
+    // createdId: if the analysis fails after the project exists, a retry reuses it instead of making a duplicate.
+    const project$ = existing
+      ? of({ id: existing })
+      : this.settingsSvc.createProject({
+          name: this.migrationName.value.trim(),
+          source_engine: 'SQL Server',
+          target_engine: this.destSvc.label(),
+          config: this._snapshot(),
+        }).pipe(tap((p) => (this.createdId = p.id)));
+    project$
+      .pipe(switchMap((p) => this.settingsSvc.startAnalysis(p.id, this.destSvc.label())), takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: ({ session_id }) => {
           // Clear any stale state from a previous session before setting the new one.
@@ -272,7 +388,9 @@ export class SettingsComponent {
         },
         error: (err) => {
           const detail = err?.error?.detail ?? err?.message ?? 'Failed to start analysis. Check SQL Server connection and try again.';
-          this.analysisError.set(detail);
+          this.analysisError.set(typeof detail === 'string' ? detail : 'Failed to start the migration.');
+          this.starting.set(false);
+          this.confirmOpen.set(false);
         },
       });
   }
@@ -321,7 +439,8 @@ export class SettingsComponent {
     const fileTypes: string[] = [];
     if (v.scanCs)   fileTypes.push('.cs');
     if (v.scanEdmx) fileTypes.push('.edmx');
-    return { repo_path: v.repoPath, file_types: fileTypes, enabled: true };
+    // No repo path = a database-only migration: skip code analysis instead of waiting on a repo that isn't there.
+    return { repo_path: v.repoPath, file_types: fileTypes, enabled: v.repoPath.trim().length > 0 };
   }
 
   private _markSaved(section: SavedSection): void {

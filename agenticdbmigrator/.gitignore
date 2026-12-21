@@ -2,6 +2,8 @@
 **/.agenticdbmigrator/*.db
 **/.agenticdbmigrator/neo4j_data/
 **/.agenticdbmigrator/runtime_config.json
+**/.agenticdbmigrator/pg_config.json
+**/.agenticdbmigrator/pg_mapping.json
 **/.agenticdbmigrator/gcp-credentials.json
 **/.agenticdbmigrator/*credentials*.json
 

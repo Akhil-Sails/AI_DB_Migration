@@ -52,29 +52,60 @@
   @if (!loading() && orphans().length > 0) {
     <div class="agg-panel__orphans-section">
       <h3 class="agg-panel__section-title">Requires Decision ({{ orphans().length }})</h3>
-      <p class="text-sm text-gray-400 mb-4">These tables have no foreign keys or obvious associations. Include them as standalone indexes or exclude them — any left undecided will be excluded automatically on approval.</p>
-      
+      <p class="text-sm text-slate-600 mb-4">These tables have no foreign keys or obvious associations. Include them as standalone indexes or exclude them — any left undecided will be excluded automatically on approval.</p>
+
+      <div class="agg-panel__bulk">
+        <input
+          type="search"
+          class="agg-panel__index-input agg-panel__bulk-filter"
+          placeholder="Filter tables, e.g. bak, audit, log"
+          aria-label="Filter orphaned tables by name"
+          [value]="orphanFilter()"
+          (input)="orphanFilter.set($any($event.target).value)"
+        />
+        <label class="agg-panel__bulk-all">
+          <input type="checkbox" [checked]="allChecked()" (change)="toggleAllPicked()" />
+          Select all shown
+        </label>
+        <button type="button" class="btn-secondary agg-panel__btn" [disabled]="chosen().length === 0" (click)="decideChosen('skip')">
+          Exclude selected ({{ chosen().length }})
+        </button>
+        <button type="button" class="btn-primary agg-panel__btn" [disabled]="chosen().length === 0" (click)="decideChosen('include')">
+          Make standalone ({{ chosen().length }})
+        </button>
+      </div>
+
       <ol class="agg-panel__list">
-        @for (orphan of orphans(); track orphan.id) {
+        @for (orphan of visibleOrphans(); track orphan.id) {
           <li class="agg-panel__card agg-panel__card--orphan">
             <div class="agg-panel__card-header">
-              <span class="agg-panel__root mono">{{ orphan.aggregate_root }}</span>
+              <span class="agg-panel__root mono">
+                @if (orphan.status === 'orphaned') {
+                  <input
+                    type="checkbox"
+                    [checked]="isPicked(orphan.id)"
+                    [attr.aria-label]="'Select ' + orphan.aggregate_root"
+                    (change)="togglePicked(orphan.id)"
+                  />
+                }
+                {{ orphan.aggregate_root }}
+              </span>
               <span class="badge badge--error">Orphaned</span>
             </div>
-            <div class="agg-panel__reasoning mt-2 text-sm text-gray-300">
+            <div class="agg-panel__reasoning mt-2 text-sm text-slate-700">
               Isolation Reason: {{ orphan.isolation_reason }}
             </div>
             
             @if (orphan.status === 'orphaned') {
               <div class="agg-panel__orphan-actions mt-3 flex gap-2">
-                <button class="btn btn-sm btn--outline" (click)="decideOrphan(orphan, 'skip')">Exclude Table</button>
+                <button type="button" class="btn-secondary agg-panel__btn" (click)="decideOrphan(orphan, 'skip')">Exclude Table</button>
                 <div class="flex items-center gap-2 flex-1">
                   <input type="text" #indexName class="agg-panel__index-input mono w-full" placeholder="index_name" [value]="orphan.aggregate_root.toLowerCase().replace('.', '_')" />
-                  <button class="btn btn-sm btn--primary" (click)="decideOrphan(orphan, 'include', indexName.value)">Make Standalone</button>
+                  <button type="button" class="btn-primary agg-panel__btn" (click)="decideOrphan(orphan, 'include', indexName.value)">Make Standalone</button>
                 </div>
               </div>
             } @else {
-              <div class="mt-3 text-sm font-semibold text-gray-400">
+              <div class="mt-3 text-sm font-semibold text-slate-700">
                 Decision: {{ orphan.status === 'skip' ? 'Excluded' : 'Included' }}
               </div>
             }
@@ -125,8 +156,8 @@
           <!-- Agent reasoning -->
           @if (agg.reasoning) {
             <div class="agg-panel__reasoning agent-content-marker" aria-label="Agent-generated content">
-              <div class="text-[11px] font-bold uppercase tracking-wider text-blue-400 mb-1">⚡ Agent reasoning</div>
-              <div class="text-[15px] text-gray-200 leading-relaxed">{{ agg.reasoning }}</div>
+              <div class="text-[11px] font-bold uppercase tracking-wider text-blue-700 mb-1">⚡ Agent reasoning</div>
+              <div class="text-[15px] text-slate-800 leading-relaxed">{{ agg.reasoning }}</div>
             </div>
           }
 
@@ -141,7 +172,7 @@
               [disabled]="!isReviewPhase || _isSkipped(agg)"
               [placeholder]="agg.aggregate_root.toLowerCase().replace('.', '_')"
               (input)="onIndexNameChange(agg, $any($event.target).value)"
-              [attr.aria-label]="'Elasticsearch index name for ' + agg.aggregate_root"
+              [attr.aria-label]="dest.label() + ' index name for ' + agg.aggregate_root"
             />
           </div>
 
@@ -154,9 +185,9 @@
                 [checked]="_isSkipped(agg)"
                 [disabled]="!isReviewPhase"
                 (change)="onSkipToggle(agg, $any($event.target).checked)"
-                [attr.aria-label]="'Exclude ' + agg.aggregate_root + ' from Elasticsearch migration'"
+                [attr.aria-label]="'Exclude ' + agg.aggregate_root + ' from ' + dest.label() + ' migration'"
               />
-              <span>Skip this aggregate — exclude from Elasticsearch migration</span>
+              <span>Skip this aggregate — exclude from {{ dest.label() }} migration</span>
             </label>
           </div>
         </li>

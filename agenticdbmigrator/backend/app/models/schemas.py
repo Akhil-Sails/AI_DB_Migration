@@ -49,6 +49,10 @@ class MappingActionRequest(BaseModel):
     session_id: str
 
 
+class MappingBulkApproveRequest(MappingActionRequest):
+    mapping_ids: list[str] | None = None  # None approves every pending mapping
+
+
 class MappingFeedbackRequest(BaseModel):
     session_id: str
     feedback: str
@@ -209,6 +213,10 @@ class SqlServerConnectionConfig(BaseModel):
     database: str
     username: str = ""
     password: str = ""
+    # Turn encryption off for an old server (SQL Server 2008) that cannot do TLS 1.2.
+    encrypt: bool = True
+    # Empty = newest installed Microsoft ODBC driver.
+    driver: str = ""
 
 
 class ElasticsearchConnectionConfig(BaseModel):

@@ -26,6 +26,7 @@
       <span class="vr__stat">Spot-check sample size: {{ report.spotCheckSampleSize }}</span>
 
       <div class="vr__exports">
+        <app-session-log [sessionId]="sessionId()" />
         <button class="vr__export-btn" type="button" (click)="onExport('json')">Export JSON</button>
         <button class="vr__export-btn" type="button" (click)="onExport('pdf')">Export PDF</button>
       </div>
@@ -63,7 +64,7 @@
                 <p class="vr__source-tables">Source tables: {{ result.sourceTables.join(', ') }}</p>
                 <div class="vr__counts">
                   <span>SQL rows: {{ result.sqlRowCount }}</span>
-                  <span>ES docs: {{ result.esDocCount }}</span>
+                  <span>{{ dest.short() }} docs: {{ result.esDocCount }}</span>
                   <span>Count match: {{ result.countMatch ? 'Yes' : 'No' }}</span>
                   <span>Spot-check: {{ result.spotCheckPassed }}/{{ result.spotCheckTotal }} passed</span>
                 </div>

@@ -83,6 +83,7 @@
   }
 
   <main class="main-content" [class.with-sidebar]="!isTechLead()" [class.with-topbar]="isTechLead()">
+    @if (!isCommandCenter()) { <app-running-step [compact]="true" /> }
     <router-outlet />
   </main>
 </div>

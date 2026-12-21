@@ -27,7 +27,9 @@ from app.api.routes import (
     sessions,
     settings as settings_routes,
     validation,
+    session_log,
     projects,
+    pg_migration,
     copilot,
 )
 from app.api.websocket.server import sio
@@ -120,11 +122,13 @@ app.include_router(mappings.router)
 app.include_router(sessions.router)
 app.include_router(migration.router)
 app.include_router(validation.router)
+app.include_router(session_log.router)
 app.include_router(errors.router)
 app.include_router(exceptions.router)
 app.include_router(pipeline.router)
 app.include_router(projects.router)
 app.include_router(copilot.router)
+app.include_router(pg_migration.router)
 
 
 @app.get("/health", tags=["System"])

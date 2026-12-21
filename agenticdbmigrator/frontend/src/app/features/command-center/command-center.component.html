@@ -41,23 +41,31 @@
       <div class="cc-engine-status" aria-live="polite">
         <span class="pulse"></span> Engine Online
       </div>
+      <app-session-log [sessionId]="sessionId()" />
       <div class="cc-chips">
         <div class="chip chip--source"><i class="ph ph-database"></i> SQL Server</div>
         <i class="ph ph-arrow-right cc-chip-arrow"></i>
-        <div class="chip chip--target"><i class="ph ph-database"></i> Elasticsearch</div>
+        <div class="chip chip--target"><i class="ph ph-database"></i> {{ dest.label() }}</div>
       </div>
     </div>
   </header>
 
+  <app-running-step />
+
   <!-- Where am I: pipeline stage, first thing in the scroll -->
   <app-pipeline-stages class="w-full" />
+
+  <!-- PostgreSQL destination only: connection, schema compare and table mapping for this migration -->
+  @if (dest.engine() === 'postgresql') {
+    <app-pg-migration-panel />
+  }
 
   <!-- What's the state of my data + what needs me, side by side: 3 columns grid, 1 column errors -->
   <div class="dashboard-grid">
     <div class="dashboard-panel dashboard-panel--grid">
       <div class="dashboard-panel-header">Table Status Grid</div>
       <div class="grid-summary-bar">
-        <span class="grid-summary-stat"><strong>{{ tablesMapped() }}</strong>/{{ tablesTotal() }} tables mapped</span>
+        <span class="grid-summary-stat"><strong>{{ tablesMapped() }}</strong>/{{ tablesTotal() }} tables mapped@if (tablesExcluded() > 0) { · {{ tablesExcluded() }} excluded }</span>
         <button class="grid-summary-er-btn" (click)="openErDiagram()">
           <i class="ph ph-graph"></i> View ER Diagram
         </button>

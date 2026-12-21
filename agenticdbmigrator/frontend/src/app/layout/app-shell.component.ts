@@ -5,8 +5,8 @@ import { filter, map, startWith } from 'rxjs';
 import { ActionItemsService } from '../features/action-items/action-items.service';
 import { ReviewService } from '../features/review/review.service';
 import { ReviewSessionService } from '../features/review/review-session.service';
+import { RunningStepComponent } from '../shared/components/running-step/running-step.component';
 import { SocketService } from '../core/services/socket.service';
-
 const ROUTE_NAMES: ReadonlyArray<[prefix: string, name: string]> = [
   ['/dashboard', 'Command Center'],
   ['/portfolio', 'Projects Portfolio'],
@@ -28,7 +28,7 @@ function _routeName(url: string): string {
 @Component({
   selector: 'app-shell',
   standalone: true,
-  imports: [RouterOutlet, RouterLink, RouterLinkActive],
+  imports: [RouterOutlet, RouterLink, RouterLinkActive, RunningStepComponent],
   templateUrl: './app-shell.component.html',
   styleUrl: './app-shell.component.scss',
 })
@@ -72,6 +72,7 @@ export class AppShellComponent {
   readonly approvedMappingCount = this.reviewService.approvedCount;
 
   readonly isOnline = computed(() => this.socket.isConnected());
+  readonly isCommandCenter = computed(() => this.currentUrl().startsWith('/dashboard'));
 
   isCurrentRoute(path: string): 'page' | null {
     return this.currentUrl().startsWith(path) ? 'page' : null;

@@ -130,6 +130,8 @@ def get_llm() -> Any:
         return ChatOpenAI(
             api_key=config.api_key,
             model=config.model or "gpt-4o-mini",
+            # Any OpenAI-compatible endpoint (e.g. Gemini's) works when a base URL is set.
+            base_url=config.base_url or None,
         )
 
     if config.provider == "anthropic":

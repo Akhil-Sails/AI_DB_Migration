@@ -60,18 +60,9 @@ export class PortfolioComponent implements OnInit {
     ));
   }
 
+  /** Opens Settings to name and configure the migration; the project is created only when the user confirms there. */
   createNewMigration() {
-    this.loading.set(true);
-    this.http.post<{data: ProjectCard}>(`${environment.apiUrl}/api/projects`, {
-      name: `New Migration ${new Date().toISOString().split('T')[0]}`,
-      source_engine: 'SQL Server',
-      target_engine: 'Elasticsearch'
-    }).subscribe({
-      next: (res) => {
-        this.router.navigate(['/settings'], { queryParams: { project_id: res.data.id } });
-      },
-      error: () => this.loading.set(false)
-    });
+    this.router.navigate(['/settings']);
   }
 
   newReadinessScan() {

@@ -1,0 +1,144 @@
+<section class="pg-panel">
+  <button class="pg-head" (click)="open.set(!open())" [attr.aria-expanded]="open()">
+    <span>PostgreSQL migration <small>SQL Server → PostgreSQL 18</small></span>
+    @if (mapping(); as m) { <span class="pill">{{ m.summary['approved'] }}/{{ m.summary['tables'] }} approved</span> }
+    <span class="chev">{{ open() ? '▾' : '▸' }}</span>
+  </button>
+
+  @if (open()) {
+    <div class="pg-body">
+      <nav class="tabs">
+        <button [class.on]="tab() === 'connection'" (click)="tab.set('connection')">1 · Connection</button>
+        <button [class.on]="tab() === 'compare'" (click)="tab.set('compare')">2 · Compare schemas</button>
+        <button [class.on]="tab() === 'mapping'" (click)="tab.set('mapping')">3 · Mapping review</button>
+      </nav>
+      @if (error()) { <div class="err">{{ error() }}</div> }
+
+      @if (tab() === 'connection') {
+        <p class="muted">Source and destination connections are configured in Settings. Choose <b>PostgreSQL</b> under <b>Destination DB</b>.</p>
+        <div class="card" [class.bad]="!conn.host">
+          @if (conn.host) { <b>Destination:</b> PostgreSQL at {{ conn.host }}:{{ conn.port }} / {{ conn.database }} (schema {{ conn.schema_name }}) }
+          @else { <b>No PostgreSQL connection saved yet.</b> }
+        </div>
+        <div class="row">
+          <a class="b primary" routerLink="/settings">Open PostgreSQL settings</a>
+          <button class="b" (click)="test()" [disabled]="busy() || !conn.host">Test saved connection</button>
+        </div>
+        @if (testResult(); as r) {
+          <div class="card" [class.bad]="!r.success">
+            @if (r.success) {
+              <b>Connected</b> · PostgreSQL {{ r.version }} @if (!r.version_ok) { <span class="warn">(18.x required)</span> }
+              <div>Extensions installed: {{ r.installed_extensions.join(', ') || 'none' }}</div>
+              @if (r.missing_extensions.length) { <div class="warn">Missing: {{ r.missing_extensions.join(', ') }}</div> }
+            } @else { <b>Failed</b> · {{ r.error }} }
+          </div>
+        }
+      }
+
+      @if (tab() === 'compare') {
+        <div class="row"><button class="b primary" (click)="compare()" [disabled]="busy()">Compare source ↔ destination</button></div>
+        @if (report(); as r) {
+          <p class="muted">{{ r.destination_schema_exists ? 'Predefined destination schema found — it will be used.' : 'No destination schema — it will be generated from the source.' }}</p>
+          <div class="chips">
+            @for (k of keys(r.summary); track k) { <span class="chip">{{ k.replaceAll('_', ' ') }}: <b>{{ r.summary[k] }}</b></span> }
+          </div>
+          <table class="grid">
+            <tr><th>Source table</th><th>Destination</th><th>Status</th><th>Notes</th></tr>
+            @for (t of r.tables; track t.source) {
+              <tr><td>{{ t.source }}</td><td>{{ t.destination || '—' }}</td><td>{{ t.status.replaceAll('_', ' ') }}</td>
+                <td>@if (t.looks_like_backup) { <span class="tag">backup-like</span> } @if (!t.source_has_pk) { <span class="tag">no PK</span> } {{ t.issues.join('; ') }}</td></tr>
+            }
+          </table>
+        }
+      }
+
+      @if (tab() === 'mapping') {
+        <div class="row">
+          <button class="b primary" (click)="propose()" [disabled]="busy()">{{ mapping() ? 'Re-propose' : 'Propose mapping' }}</button>
+          <label class="inline"><input type="checkbox" [(ngModel)]="useLlm" /> use AI for gaps (schema names only)</label>
+          @if (mapping()) {
+            <button class="b" (click)="seedLegacy()" [disabled]="busy()" title="Pairs whose old key column exists in the source and a legacy_* column in the destination">Seed from legacy keys</button>
+            <button class="b" (click)="approveClean()" [disabled]="busy()">Approve clean exact matches</button>
+            <a class="b" [href]="api + '/mapping/crosswalk'" download="pg_crosswalk.csv" title="CSV of all tables with suggestions; fill dest_table and decision (approve / exclude)">Download crosswalk</a>
+            <label class="b" title="Load a filled crosswalk CSV">Import crosswalk<input type="file" accept=".csv,text/csv" hidden (change)="importCrosswalk($event)" /></label>
+          }
+        </div>
+        @if (mapping(); as m) {
+          @if (m.llm.last_error) { <div class="err">AI step failed ({{ m.llm.failed_batches }} batch): {{ m.llm.last_error }} — rule-based result shown.</div> }
+          @if (m.llm.skipped_reason && useLlm) { <div class="muted">AI skipped: {{ m.llm.skipped_reason }}</div> }
+          @if (seedMsg()) { <div class="muted">{{ seedMsg() }}</div> }
+          <div class="chips">
+            @for (k of ['tables','approved','proposed','unmapped','excluded','needs_attention']; track k) {
+              <span class="chip">{{ k.replaceAll('_', ' ') }}: <b>{{ m.summary[k] }}</b></span>
+            }
+          </div>
+          <div class="row">
+            <label class="inline">Show
+              <select [(ngModel)]="filter">
+                <option value="all">all ({{ m.tables.length }})</option>
+                <option value="proposed">proposed ({{ count('proposed') }})</option>
+                <option value="unmapped">unmapped ({{ count('unmapped') }})</option>
+                <option value="approved">approved ({{ count('approved') }})</option>
+                <option value="excluded">excluded ({{ count('excluded') }})</option>
+              </select></label>
+            <span class="muted">Showing {{ shown().length }} of {{ m.tables.length }} tables</span>
+            @if (m.destination_schema_exists && unmatched().length) {
+              <button class="b" [disabled]="busy()" (click)="createTables(unmatched())" title="CREATE TABLE in the destination for every shown table that has no destination, then map it">Create new tables for the {{ unmatched().length }} unmatched shown</button>
+            }
+          </div>
+          <table class="grid">
+            <tr><th>Source</th><th>Destination</th><th>Match</th><th>Status</th><th></th></tr>
+            @if (!shown().length) { <tr><td colspan="5" class="muted">No tables with status “{{ filter }}”. <a class="lnk" (click)="filter = 'all'">Show all</a></td></tr> }
+            @for (t of shown(); track t.source) {
+              <tr [class.dim]="t.status === 'excluded'">
+                <td><a (click)="toggle(t)" class="lnk">{{ expanded() === t.source ? '▾' : '▸' }} {{ t.source }}</a>
+                  @if (t.looks_like_backup) { <span class="tag">backup-like</span> } @if (!t.source_has_pk) { <span class="tag">no PK</span> }</td>
+                <td>
+                  <select [ngModel]="t.dest || ''" (ngModelChange)="setDest(t, $event)" [disabled]="busy() || !m.destination_schema_exists">
+                    <option value="">— none —</option>
+                    @if (t.dest && !destTables().length) { <option [value]="t.dest">{{ t.dest }}</option> }
+                    @for (d of destTables(); track d.name) { <option [value]="d.name">{{ d.name }}</option> }
+                  </select>
+                  @if (!m.destination_schema_exists) { {{ t.dest }} }
+                </td>
+                <td><span class="conf c-{{ t.confidence }}">{{ t.confidence }}</span></td>
+                <td>{{ t.status }}</td>
+                <td class="acts">
+                  @if (!t.dest && m.destination_schema_exists) { <button class="b sm" [disabled]="busy()" (click)="createTables([t])" title="Create this table in the destination from the source schema">Create table</button> }
+                  <button class="b sm" [disabled]="busy() || !t.dest || t.status === 'approved'" (click)="setStatus(t, 'approved')">Approve</button>
+                  <button class="b sm" [disabled]="busy()" (click)="setStatus(t, t.status === 'excluded' ? 'proposed' : 'excluded')">{{ t.status === 'excluded' ? 'Include' : 'Exclude' }}</button>
+                </td>
+              </tr>
+              @if (expanded() === t.source) {
+                <tr class="detail"><td colspan="5">
+                  @if (t.dest_required_unmapped.length) { <div class="warn">NOT NULL destination columns with no source: {{ t.dest_required_unmapped.join(', ') }}</div> }
+                  @if (t.reason) { <div class="muted">{{ t.reason }}</div> }
+                  <table class="grid inner">
+                    <tr><th>Source column</th><th>Destination column</th><th>Match</th><th>Type</th><th>Issues</th></tr>
+                    @for (c of t.columns; track c.source) {
+                      <tr>
+                        <td>{{ c.source }}</td>
+                        <td>
+                          @if (m.destination_schema_exists && t.dest) {
+                            <select [ngModel]="c.dest || ''" (ngModelChange)="setCol(t, c, $event)" [disabled]="busy()">
+                              <option value="">— none —</option>
+                              @if (c.dest && !destCols(t).length) { <option [value]="c.dest">{{ c.dest }}</option> }
+                              @for (n of destCols(t); track n) { <option [value]="n">{{ n }}</option> }
+                            </select>
+                          } @else { {{ c.dest || '—' }} }
+                        </td>
+                        <td><span class="conf c-{{ c.confidence }}">{{ c.confidence }}</span></td>
+                        <td><span class="lvl l-{{ c.type_level }}">{{ c.type_level || '—' }}</span></td>
+                        <td>{{ c.issues.join('; ') }}</td>
+                      </tr>
+                    }
+                  </table>
+                </td></tr>
+              }
+            }
+          </table>
+        } @else { <p class="muted">No mapping yet. Save the connection, then propose a mapping.</p> }
+      }
+    </div>
+  }
+</section>

@@ -60,6 +60,8 @@ class Settings(BaseSettings):
     def sqlserver_url(self) -> str:
         from sqlalchemy.engine import URL
 
+        from app.services.sqlserver_odbc import odbc_query
+
         return URL.create(
             drivername="mssql+pyodbc",
             username=self.SQLSERVER_USER or None,
@@ -67,10 +69,7 @@ class Settings(BaseSettings):
             host=self.SQLSERVER_HOST,
             port=self.SQLSERVER_PORT,
             database=self.SQLSERVER_DB,
-            query={
-                "driver": "ODBC Driver 18 for SQL Server",
-                "TrustServerCertificate": "yes",
-            },
+            query=odbc_query(),
         ).render_as_string(hide_password=False)
 
 

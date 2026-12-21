@@ -18,6 +18,7 @@ class ProjectRepository:
         status: str = "active",
         source_host: str | None = None,
         source_database: str | None = None,
+        config_snapshot: dict | None = None,
     ) -> Project:
         project = Project(
             name=name,
@@ -26,6 +27,7 @@ class ProjectRepository:
             status=status,
             source_host=source_host,
             source_database=source_database,
+            config_snapshot=config_snapshot,
         )
         self.db.add(project)
         await self.db.flush()

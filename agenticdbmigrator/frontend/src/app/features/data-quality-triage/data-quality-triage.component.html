@@ -51,7 +51,7 @@
             <p>{{ selectedIssue()!.message }}</p>
           </div>
           
-          <h3>Raw Elasticsearch Errors (Sample)</h3>
+          <h3>Raw {{ dest.label() }} Errors (Sample)</h3>
           @if (selectedIssue()!.parsedDetails) {
             <div class="stats-bar">
               <span class="stat">Table: <strong>{{ selectedIssue()!.parsedDetails.table_name }}</strong></span>

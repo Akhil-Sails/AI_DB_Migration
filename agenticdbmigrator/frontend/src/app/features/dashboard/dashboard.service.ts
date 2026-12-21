@@ -1,7 +1,8 @@
 import { Injectable, inject, signal, computed, effect, Injector } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { HttpClient, HttpContext, HttpErrorResponse } from '@angular/common/http';
-import { catchError, of, switchMap } from 'rxjs';
+import { catchError, forkJoin, of, switchMap } from 'rxjs';
+import { DestinationService } from '../../core/services/destination.service';
 import { SILENT_ERROR } from '../../core/interceptors/http-error.interceptor';
 import { ErGraph } from '../er-diagram/er-diagram.service';
 import { SocketService } from '../../core/services/socket.service';
@@ -30,6 +31,7 @@ const STATUS_ORDER: Record<string, number> = {
   migrated: 8,
   eligible: 9,
   unanalyzed: 10,
+  excluded: 11,
 };
 
 @Injectable({ providedIn: 'root' })
@@ -37,6 +39,7 @@ export class DashboardService {
   private socket = inject(SocketService);
   private http = inject(HttpClient);
   private injector = inject(Injector);
+  private dest = inject(DestinationService);
 
   get pipelineSvc() {
     return this.injector.get(PipelineService);
@@ -49,6 +52,8 @@ export class DashboardService {
   );
   readonly tableStatuses = signal<TableStatus[]>([]);
   readonly riskReport = signal<any[] | null>(null);
+  /** Set by the progress panel once every table has loaded and nothing is running or paused. */
+  readonly migrationDone = signal<{ done: number; total: number } | null>(null);
 
   // Prevents multiple concurrent loadErGraph calls triggered by rapid
   // er_diagram:node_status_changed events firing before the HTTP response returns.
@@ -231,11 +236,51 @@ export class DashboardService {
               lastUpdated: new Date().toISOString(),
             })),
           );
+          this.applyDestinationStatuses(sid);
         },
         error: () => {
           // Allow retry from the next trigger (DashboardComponent effect or next event).
           this._erGraphLoading = false;
         },
+      });
+  }
+
+  /**
+   * The graph's table status is Elasticsearch-era ("eligible" for everything). A PostgreSQL migration is
+   * decided per table in the PG mapping (approved / excluded) and loaded table by table, so show that instead.
+   * Also sets the destination from this migration's own project, not the browser-wide Settings choice.
+   */
+  private applyDestinationStatuses(sid: string): void {
+    const quiet = { context: new HttpContext().set(SILENT_ERROR, true) };
+    const api = environment.apiUrl;
+    this.http
+      .get<{ data: { target_engine: string; active_session_id: string | null }[] }>(`${api}/api/projects`, quiet)
+      .pipe(
+        switchMap((res) => {
+          const project = res.data.find((p) => p.active_session_id === sid);
+          if (!project) return of(null);
+          const pg = project.target_engine.toLowerCase() === 'postgresql';
+          this.dest.set(pg ? 'postgresql' : 'elasticsearch');
+          if (!pg) return of(null);
+          return forkJoin({
+            mapping: this.http.get<{ data: { tables: { source: string; status: string }[] } }>(`${api}/api/pg/mapping`, quiet),
+            progress: this.http.get<{ data: { tables: { table_name: string; completed_at: string | null }[] } }>(
+              `${api}/api/migration/progress`, { ...quiet, params: { session_id: sid } }),
+          });
+        }),
+        catchError(() => of(null)),
+      )
+      .subscribe((r) => {
+        if (!r) return;
+        const decision = new Map(r.mapping.data.tables.map((t) => [t.source, t.status]));
+        const loaded = new Set(r.progress.data.tables.filter((t) => t.completed_at).map((t) => t.table_name));
+        this.tableStatuses.update((rows) =>
+          rows.map((row) => {
+            const d = decision.get(row.tableName);
+            const status = loaded.has(row.tableName) ? 'migrated' : d === 'approved' || d === 'excluded' ? d : row.status;
+            return { ...row, status };
+          }),
+        );
       });
   }
 

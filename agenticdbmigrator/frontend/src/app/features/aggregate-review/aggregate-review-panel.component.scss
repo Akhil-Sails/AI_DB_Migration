@@ -210,6 +210,31 @@
     margin-bottom: 8px;
   }
 
+  // Bulk bar above the orphan list: stays visible while the long list scrolls.
+  &__bulk {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 8px 0;
+    margin-bottom: 8px;
+    background: var(--color-surface);
+    border-bottom: 1px solid var(--color-border);
+  }
+
+  &__bulk-filter { flex: 1 1 200px; width: auto; }
+
+  &__bulk-all { display: flex; align-items: center; gap: 6px; font-size: 12px; white-space: nowrap; cursor: pointer; }
+
+  // Keeps "Exclude Table" / "Make Standalone" on one line next to the index-name input.
+  &__btn {
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+
   &__index-input {
     width: 100%;
     padding: 6px 10px;

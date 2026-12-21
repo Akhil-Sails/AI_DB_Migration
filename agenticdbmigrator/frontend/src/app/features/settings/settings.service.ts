@@ -14,6 +14,7 @@ export interface SqlServerConfig {
   database: string;
   username: string;
   password: string;
+  encrypt: boolean;
 }
 
 export interface ElasticsearchConfig {
@@ -84,7 +85,7 @@ export class SettingsService {
 
   getSqlServerConfig(): Observable<{
     host: string; port: number; database: string; username: string;
-    has_password: boolean; is_configured: boolean;
+    has_password: boolean; is_configured: boolean; encrypt: boolean;
   }> {
     return this.http
       .get<{ data: any }>(`${environment.apiUrl}/api/connections/sqlserver`)
@@ -103,6 +104,20 @@ export class SettingsService {
       username: config.username,
       password: config.password,
     });
+  }
+
+  getPgConfig(): Observable<any> {
+    return this.http.get<{ data: any }>(`${environment.apiUrl}/api/pg/connection`).pipe(map((res) => res.data));
+  }
+
+  savePgConfig(c: { host: string; port: number; database: string; schemaName: string; username: string; password: string }): Observable<void> {
+    return this.http.put<void>(`${environment.apiUrl}/api/pg/connection`, {
+      host: c.host, port: c.port, database: c.database, schema_name: c.schemaName, username: c.username, password: c.password,
+    });
+  }
+
+  testPgConnection(): Observable<any> {
+    return this.http.post<{ data: any }>(`${environment.apiUrl}/api/pg/connection/test`, {}).pipe(map((res) => res.data));
   }
 
   getLlmConfig(): Observable<LlmConfigResponse> {
@@ -143,8 +158,15 @@ export class SettingsService {
       .pipe(map((res) => res.data));
   }
 
-  startAnalysis(projectId?: string): Observable<AnalysisStarted> {
-    const body = projectId ? { project_id: projectId } : {};
+  /** Creates the migration project (only called once the user has confirmed). */
+  createProject(body: { name: string; source_engine: string; target_engine: string; config: unknown }): Observable<{ id: string }> {
+    return this.http
+      .post<{ data: { id: string } }>(`${environment.apiUrl}/api/projects`, body)
+      .pipe(map((res) => res.data));
+  }
+
+  startAnalysis(projectId?: string, targetEngine?: string): Observable<AnalysisStarted> {
+    const body = { ...(projectId && { project_id: projectId }), ...(targetEngine && { target_engine: targetEngine }) };
     return this.http
       .post<{ data: AnalysisStarted }>(`${environment.apiUrl}/api/schema/analyze`, body)
       .pipe(map((res) => res.data));

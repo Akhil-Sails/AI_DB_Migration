@@ -42,8 +42,48 @@
           <button class="btn-cancel-sm" (click)="onDeleteCancel($event)">Cancel</button>
         </span>
       } @else {
+        <app-session-log [sessionId]="project.active_session_id" />
+        <button class="btn-view" (click)="onViewClick($event)" title="View this migration's configuration">View</button>
         <button class="btn-delete" (click)="onDeleteClick($event)" title="Delete project">Delete</button>
       }
     </div>
   </div>
 </div>
+
+@if (viewing()) {
+  <div class="view-overlay" (click)="closeView($event)">
+    <div class="view-dialog" role="dialog" aria-modal="true" [attr.aria-label]="project.name + ' configuration'" (click)="$event.stopPropagation()">
+      <div class="view-head">
+        <h3>{{ project.name }}</h3>
+        <button class="btn-view" (click)="closeView($event)">Close</button>
+      </div>
+
+      @if (viewError()) {
+        <p class="view-note">Could not load this migration's configuration.</p>
+      } @else if (viewData(); as d) {
+        <dl class="view-list">
+          <dt>Migration name</dt><dd>{{ d.name }}</dd>
+          <dt>Route</dt><dd>{{ d.source_engine }} &rarr; {{ d.target_engine }}</dd>
+          <dt>Created</dt><dd>{{ d.created_at | date: 'medium' }}</dd>
+        </dl>
+        @if (d.config) {
+          @for (s of sections; track s.key) {
+            @if (d.config[s.key]; as sec) {
+              <h4>{{ s.title }}</h4>
+              <dl class="view-list">
+                @for (e of entries(sec); track e.k) {
+                  <dt>{{ e.k }}</dt><dd>{{ e.v }}</dd>
+                }
+              </dl>
+            }
+          }
+          <p class="view-note">Passwords and API keys are never stored with a migration.</p>
+        } @else {
+          <p class="view-note">No saved configuration for this migration — it was created before configurations were recorded.</p>
+        }
+      } @else {
+        <p class="view-note">Loading…</p>
+      }
+    </div>
+  </div>
+}

@@ -1,7 +1,9 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, inject, signal } from '@angular/core';
+import { DestinationService } from '../../core/services/destination.service';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { CdkAccordionModule } from '@angular/cdk/accordion';
 import { DashboardService } from '../dashboard/dashboard.service';
+import { SessionLogComponent } from '../../layout/session-log.component';
 import {
   ValidationReportService,
   ValidationExportFormat,
@@ -20,11 +22,13 @@ function _exportTimestamp(generatedAt: string): string {
   styleUrl: './validation-report.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
   standalone: true,
-  imports: [CdkAccordionModule],
+  imports: [CdkAccordionModule, SessionLogComponent],
 })
 export class ValidationReportComponent {
+  readonly dest = inject(DestinationService);
   private svc = inject(ValidationReportService);
   private dashboardSvc = inject(DashboardService);
+  readonly sessionId = this.dashboardSvc.sessionId;
   private destroyRef = inject(DestroyRef);
 
   readonly report = signal<ValidationReport | null>(null);
@@ -102,13 +106,13 @@ export class ValidationReportComponent {
       if (result.discrepancies.length > 0 && distinctPks.size === 1) {
         return (
           'No unique primary key on this table — rows were overwriting each other in ' +
-          'Elasticsearch (document ID collision). Fix requires a code change; after that, ' +
+          this.dest.label() + ' (document ID collision). Fix requires a code change; after that, ' +
           'retry this table.'
         );
       }
-      return `Row count mismatch: ${result.sqlRowCount} in SQL Server vs ${result.esDocCount} in Elasticsearch.`;
+      return `Row count mismatch: ${result.sqlRowCount} in SQL Server vs ${result.esDocCount} in ${this.dest.label()}.`;
     }
 
-    return 'Field values differ between SQL Server and Elasticsearch for some rows — see the discrepancies below.';
+    return `Field values differ between SQL Server and ${this.dest.label()} for some rows — see the discrepancies below.`;
   }
 }

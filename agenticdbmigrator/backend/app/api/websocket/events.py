@@ -32,6 +32,9 @@ def make_sio() -> socketio.AsyncServer:
 async def emit_stage_changed(
     sio: socketio.AsyncServer, room: str, *, stage: str, previous_stage: str
 ) -> None:
+    from app.services.process_log import record
+
+    await record(room.removeprefix("session:"), f"Stage changed: {previous_stage} → {stage}", stage=stage)
     await sio.emit(
         "pipeline:stage_changed",
         {"stage": stage, "previous_stage": previous_stage, "timestamp": _ts()},

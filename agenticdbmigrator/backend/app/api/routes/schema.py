@@ -23,6 +23,7 @@ class ProposeRetryRequest(BaseModel):
 
 class AnalyzeRequest(BaseModel):
     project_id: str | None = None
+    target_engine: str | None = None
 
 
 @router.post("/analyze", status_code=202)
@@ -54,7 +55,7 @@ async def analyze_schema(request: AnalyzeRequest | None = None) -> dict:
                 host=cfg.host,
                 database=cfg.database,
                 source_engine="SQL Server",
-                target_engine="Elasticsearch"
+                target_engine=(request.target_engine if request and request.target_engine else "Elasticsearch"),
             )
             project_id = project.id
             await db.commit()

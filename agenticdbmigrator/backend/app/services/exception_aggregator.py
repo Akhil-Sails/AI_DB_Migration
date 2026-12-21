@@ -1,5 +1,6 @@
 import json
 import logging
+import re
 
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
@@ -21,6 +22,9 @@ _STAGE_TYPE = {
     "AGGREGATE_REVIEW": "SCHEMA",
     "CODE_INSIGHT_REVIEW": "CODE",
 }
+
+
+_INDEX_REASONING = re.compile(r"Index '([^']+)' is rooted on ([\w.]+?)\.?$")
 
 
 def _props(content: dict | None) -> dict:
@@ -79,6 +83,8 @@ class ExceptionAggregator:
                 mapping_block = content.get("mapping")
                 if isinstance(mapping_block, dict) and "display_name" in mapping_block:
                     title = mapping_block["display_name"]
+                elif found := _INDEX_REASONING.search(str(content.get("reasoning", ""))):
+                    title = f"{found.group(1)} ← {found.group(2)}"  # readable name instead of the raw id
 
                 # Baseline for the diff: the version immediately before the latest.
                 previous_properties = None

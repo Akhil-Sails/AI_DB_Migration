@@ -75,6 +75,17 @@ export class AggregateReviewService {
       });
   }
 
+  /** Decide many orphaned tables in one call; "include" makes them standalone indexes with their default names. */
+  decideOrphans(sessionId: string, decision: 'include' | 'skip', aggregateIds: string[]): Promise<void> {
+    return this.http
+      .post(`${environment.apiUrl}/api/aggregate-review/${sessionId}/orphans/decide`, {
+        decision,
+        aggregate_ids: aggregateIds,
+      })
+      .toPromise()
+      .then(() => this.loadAggregates(sessionId));
+  }
+
   approve(request: AggregateApproveRequest): Promise<void> {
     this.approving.set(true);
     this.error.set(null);

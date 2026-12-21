@@ -20,17 +20,13 @@
 .settings-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  grid-template-rows: 1fr 1fr;
   gap: 1.5rem;
-  height: 100%;
-  min-height: 0;
 
+  // Cards size to their content; the page (app shell) scrolls as a whole, never the cards.
   .card {
     display: flex;
     flex-direction: column;
     margin-bottom: 0;
-    height: 100%;
-    overflow-y: auto;
   }
 }
 
@@ -233,3 +229,27 @@
     cursor: pointer;
   }
 }
+
+.dest-select { margin-left: auto; padding: 4px 8px; border: 1px solid #c4cbd2; border-radius: 6px; font-size: 13px; background: #fff; }
+.src-name { font-weight: 400; color: #57606a; font-size: 13px; margin-left: 6px; }
+
+.name-card { margin-bottom: 1rem; max-width: 640px; }
+
+.confirm-overlay {
+  position: fixed; inset: 0; z-index: 1000;
+  background: rgba(15, 23, 42, 0.45);
+  display: flex; align-items: center; justify-content: center;
+}
+.confirm-dialog {
+  background: #fff; border-radius: 10px; padding: 1.5rem;
+  width: min(560px, 92vw); box-shadow: 0 12px 40px rgba(0, 0, 0, 0.25);
+}
+.confirm-list {
+  display: grid; grid-template-columns: max-content 1fr; gap: 0.4rem 1rem; margin: 0 0 0.75rem;
+  dt { color: #57606a; }
+  dd { margin: 0; word-break: break-word; }
+}
+.confirm-actions { display: flex; justify-content: flex-end; gap: 0.5rem; margin-top: 1rem; }
+
+.inline-check { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
+.inline-check input { width: auto; }

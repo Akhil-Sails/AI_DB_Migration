@@ -37,6 +37,7 @@ async def get_sqlserver_config_endpoint() -> JSONResponse:
                 "database": cfg.database,
                 "username": cfg.username,
                 "has_password": bool(cfg.password),
+                "encrypt": cfg.encrypt,
                 "is_configured": is_configured,
             }
         }
@@ -101,6 +102,25 @@ async def configure_migration(config: MigrationSettingsConfig) -> JSONResponse:
     return JSONResponse({"data": {"status": "saved"}})
 
 
+def _sqlserver_version_note(conn) -> str:
+    """' · engine 12.0.2000.8 · database at SQL Server 2008 compatibility (level 100)'. Best-effort: never fails a test.
+
+    The compatibility level, not the engine version, decides which T-SQL the source accepts: a modern
+    engine running a database at level 100 rejects OFFSET/FETCH, STRING_AGG, TRY_CONVERT and the like.
+    """
+    from app.services.sqlserver_odbc import COMPATIBILITY_NAMES
+
+    try:
+        version, level = conn.execute(text(
+            "SELECT CAST(SERVERPROPERTY('ProductVersion') AS varchar(32)), "
+            "(SELECT compatibility_level FROM sys.databases WHERE name = DB_NAME())"
+        )).one()
+        name = COMPATIBILITY_NAMES.get(level)
+        return f" · engine {version} · database at SQL Server {name or '?'} compatibility (level {level})"
+    except Exception:
+        return ""
+
+
 def _test_sqlserver() -> tuple[bool, str]:
     from app.api.routes.schema import _friendly_error
 
@@ -114,8 +134,9 @@ def _test_sqlserver() -> tuple[bool, str]:
         )
         with engine.connect() as conn:
             conn.execute(text("SELECT 1"))
+            detail = _sqlserver_version_note(conn)
         engine.dispose()
-        return True, "Connected successfully"
+        return True, f"Connected successfully{detail}"
     except Exception as exc:
         base = _friendly_error(exc)
         detail = (

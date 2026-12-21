@@ -1,0 +1,47 @@
+"""Read the destination PostgreSQL schema into the same TableMetadata the source side uses."""
+
+from sqlalchemy import create_engine, inspect, text
+
+from app.models.schemas import ColumnMetadata, TableMetadata
+from app.services.pg.config import PgConfig
+
+# Platform-managed bookkeeping tables are not migration targets.
+_IGNORED = {"__EFMigrationsHistory"}
+
+
+def read_destination(cfg: PgConfig) -> list[TableMetadata]:
+    engine = create_engine(cfg.url(), connect_args={"connect_timeout": 10})
+    try:
+        insp = inspect(engine)
+        schema = cfg.schema_name
+        with engine.connect() as conn:
+            rows = dict(conn.execute(
+                text("SELECT c.relname, GREATEST(c.reltuples, 0)::bigint FROM pg_class c "
+                     "JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = :s AND c.relkind = 'r'"),
+                {"s": schema},
+            ).all())
+        tables = []
+        for name in sorted(insp.get_table_names(schema=schema)):
+            if name in _IGNORED:
+                continue
+            pk = set(insp.get_pk_constraint(name, schema=schema).get("constrained_columns") or [])
+            fks = {}
+            for fk in insp.get_foreign_keys(name, schema=schema):
+                for col, ref in zip(fk["constrained_columns"], fk["referred_columns"]):
+                    fks[col] = (fk["referred_table"], ref)
+            cols = [
+                ColumnMetadata(
+                    name=c["name"],
+                    data_type=c["type"].compile(engine.dialect).lower(),
+                    nullable=bool(c["nullable"]),
+                    is_primary_key=c["name"] in pk,
+                    is_foreign_key=c["name"] in fks,
+                    references_table=fks.get(c["name"], (None, None))[0],
+                    references_column=fks.get(c["name"], (None, None))[1],
+                )
+                for c in insp.get_columns(name, schema=schema)
+            ]
+            tables.append(TableMetadata(name=name, estimated_row_count=int(rows.get(name, 0)), columns=cols, indexes=[]))
+        return tables
+    finally:
+        engine.dispose()

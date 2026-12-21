@@ -1,7 +1,7 @@
 import { Injectable, inject, signal } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { Subject } from 'rxjs';
-import { debounceTime } from 'rxjs/operators';
+import { debounceTime, tap } from 'rxjs/operators';
 import { environment } from '../../../../environments/environment';
 import { SocketService } from '../../../core/services/socket.service';
 import { ReviewSessionService } from '../../review/review-session.service';
@@ -100,6 +100,15 @@ export class ResolutionDeskService {
         this.error.set(true);
       }
     });
+  }
+
+  /** Approve many mappings in one call (the same effect as clicking Approve on each), then refresh the queue. */
+  approveMappings(mappingIds: string[]) {
+    const sessionId = this.activeSessionId();
+    if (!sessionId) return undefined;
+    return this.http
+      .post(`${environment.apiUrl}/api/mappings/approve-all`, { session_id: sessionId, mapping_ids: mappingIds })
+      .pipe(tap(() => this.loadExceptions()));
   }
 
   resolveException(exceptionId: string, actionKey: string, payload: any = {}) {

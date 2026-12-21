@@ -11,7 +11,8 @@ export type BadgeStatus =
   | 'flagged'
   | 'error'
   | 'eligible'
-  | 'unanalyzed';
+  | 'unanalyzed'
+  | 'excluded';
 
 interface BadgeConfig {
   label: string;
@@ -30,6 +31,7 @@ const STATUS_MAP: Record<BadgeStatus, BadgeConfig> = {
   error:        { label: 'Error',        colorVar: 'var(--color-danger)'  },
   eligible:     { label: 'Eligible',     colorVar: 'var(--color-info)'    },
   unanalyzed:   { label: 'Unanalyzed',   colorVar: 'var(--color-text-muted)' },
+  excluded:     { label: 'Excluded',     colorVar: 'var(--color-text-muted)' },
 };
 
 @Component({

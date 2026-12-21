@@ -11,6 +11,7 @@ from app.core.database import get_db
 from app.models.schemas import (
     ActionItemCreate,
     MappingActionRequest,
+    MappingBulkApproveRequest,
     MappingFeedbackRequest,
     MappingFieldsUpdateRequest,
     MappingVersionCreate,
@@ -196,7 +197,7 @@ async def list_versions(
 
 @router.post("/approve-all")
 async def approve_all_mappings(
-    body: MappingActionRequest,
+    body: MappingBulkApproveRequest,
     db_session: AsyncSession = Depends(get_db),
 ) -> dict:
     from app.api.websocket.events import emit_action_item_status_changed
@@ -205,6 +206,9 @@ async def approve_all_mappings(
     repo = MappingVersionRepository(db_session)
     versions = await repo.list_latest_per_mapping(body.session_id)
     eligible = [v for v in versions if v.status in ("pending_review", "changes_requested")]
+    if body.mapping_ids is not None:  # only the chosen ones; ids that are not pending are ignored
+        chosen = set(body.mapping_ids)
+        eligible = [v for v in eligible if v.mapping_id in chosen]
 
     room = f"session:{body.session_id}"
     approved_ids: list[str] = []

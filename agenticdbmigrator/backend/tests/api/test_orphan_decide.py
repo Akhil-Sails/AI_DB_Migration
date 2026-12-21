@@ -181,3 +181,44 @@ async def test_approve_all_succeeds_no_orphans(db_session):
     await db_session.commit()
     approved = await repo.get_approved("sess-clean")
     assert len(approved) == 1
+
+
+# ── POST orphans/decide (bulk) ────────────────────────────────────────────────
+
+async def _seed_three_orphans(db_session, session_id):
+    repo = AggregateDefinitionRepository(db_session)
+    rows = await repo.create_bulk([
+        AggregateDefinitionCreate(
+            session_id=session_id, cluster_id=f"c-{n}", aggregate_root=f"dbo.{n}", owned_tables=[],
+            index_name="x", skip=False, status="orphaned", orphaned=True, isolation_reason="no_db_fk_code_skipped",
+        )
+        for n in ("Alpha", "Beta", "Gamma")
+    ])
+    await db_session.commit()
+    return rows
+
+
+async def test_bulk_include_makes_only_the_chosen_orphans_standalone(client, db_session):
+    alpha, beta, gamma = await _seed_three_orphans(db_session, "sess-bulk")
+    resp = await client.post(
+        "/api/aggregate-review/sess-bulk/orphans/decide",
+        json={"decision": "include", "aggregate_ids": [alpha.id, gamma.id, "nope"]},
+    )
+    assert set(resp.json()["data"]["decided_ids"]) == {alpha.id, gamma.id}
+    repo = AggregateDefinitionRepository(db_session)
+    rows = {r.id: r for r in await repo.list_for_session("sess-bulk")}
+    assert (rows[alpha.id].status, rows[alpha.id].orphaned, rows[alpha.id].index_name) == ("proposed", False, "dbo_alpha")
+    assert rows[beta.id].status == "orphaned"  # not chosen: still waiting for a decision
+
+
+async def test_bulk_skip_without_ids_excludes_every_undecided_orphan(client, db_session):
+    await _seed_three_orphans(db_session, "sess-bulk-skip")
+    resp = await client.post("/api/aggregate-review/sess-bulk-skip/orphans/decide", json={"decision": "skip"})
+    assert len(resp.json()["data"]["decided_ids"]) == 3
+    again = await client.post("/api/aggregate-review/sess-bulk-skip/orphans/decide", json={"decision": "include"})
+    assert again.json()["data"]["decided_ids"] == []  # already decided: nothing changes
+
+
+async def test_bulk_decide_rejects_an_unknown_decision(client):
+    resp = await client.post("/api/aggregate-review/s/orphans/decide", json={"decision": "maybe"})
+    assert resp.status_code == 422

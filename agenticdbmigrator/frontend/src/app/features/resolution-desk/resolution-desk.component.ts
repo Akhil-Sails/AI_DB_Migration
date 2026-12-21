@@ -72,6 +72,7 @@ const TERMINAL_ACTIONS = new Set([
             [exceptions]="exceptions()"
             [selectedExceptionId]="selectedId()"
             (selectException)="selectException($event)"
+            (approveMany)="approveMany($event)"
           ></app-exceptions-queue>
         }
       </div>
@@ -311,6 +312,14 @@ export class ResolutionDeskComponent implements OnInit {
 
   selectException(id: string) {
     this.selectedId.set(id);
+  }
+
+  approveMany(mappingIds: string[]) {
+    if (mappingIds.length === 0) return;
+    if (!confirm(`Approve ${mappingIds.length} mapping${mappingIds.length === 1 ? '' : 's'} as proposed?`)) return;
+    this.service.approveMappings(mappingIds)?.subscribe({
+      error: (err) => console.error('Bulk approve failed', err),
+    });
   }
 
   startMigration() {

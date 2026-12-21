@@ -1,4 +1,4 @@
-import { Component, input, output } from '@angular/core';
+import { Component, computed, input, output, signal } from '@angular/core';
 import { ExceptionResponse } from '../../exception.model';
 import { DatePipe, NgClass, TitleCasePipe } from '@angular/common';
 
@@ -12,10 +12,22 @@ import { DatePipe, NgClass, TitleCasePipe } from '@angular/common';
         <h2>Exceptions</h2>
         <span class="badge count">{{ exceptions().length }}</span>
       </div>
-      
+
+      @if (mappingIds().length > 0) {
+        <div class="bulk-bar">
+          <label class="bulk-all">
+            <input type="checkbox" [checked]="allChecked()" (change)="toggleAll()" />
+            Select all {{ mappingIds().length }}
+          </label>
+          <button type="button" class="bulk-approve" [disabled]="chosen().length === 0" (click)="approveChosen()">
+            Approve selected ({{ chosen().length }})
+          </button>
+        </div>
+      }
+
       <div class="queue-list" aria-live="polite">
         @for (ex of exceptions(); track ex.id; let i = $index) {
-          <div 
+          <div
             class="queue-item"
             tabindex="0"
             role="button"
@@ -25,7 +37,20 @@ import { DatePipe, NgClass, TitleCasePipe } from '@angular/common';
             (keydown)="onKeydown($event, i)"
           >
             <div class="item-meta">
-              <span class="type-badge" [ngClass]="ex.type.toLowerCase()">{{ ex.type }}</span>
+              <span class="item-meta__left">
+                @if (ex.source === 'mapping') {
+                  <input
+                    type="checkbox"
+                    class="item-check"
+                    [checked]="picked().has(ex.id)"
+                    [attr.aria-label]="'Select ' + ex.title"
+                    (click)="$event.stopPropagation()"
+                    (keydown)="$event.stopPropagation()"
+                    (change)="toggle(ex.id)"
+                  />
+                }
+                <span class="type-badge" [ngClass]="ex.type.toLowerCase()">{{ ex.type }}</span>
+              </span>
               <span class="severity-dot" [ngClass]="ex.severity"></span>
             </div>
             <div class="item-title">{{ ex.title }}</div>
@@ -46,6 +71,29 @@ export class ExceptionsQueueComponent {
   exceptions = input.required<ExceptionResponse[]>();
   selectedExceptionId = input<string | null>(null);
   selectException = output<string>();
+  /** Mapping ids to approve together. */
+  approveMany = output<string[]>();
+
+  protected readonly picked = signal<ReadonlySet<string>>(new Set());
+
+  /** Only mapping exceptions can be bulk-approved. */
+  protected readonly mappingIds = computed(() => this.exceptions().filter(e => e.source === 'mapping').map(e => e.id));
+  /** The ticked ones that are still in the queue (resolved items drop out by themselves). */
+  protected readonly chosen = computed(() => this.mappingIds().filter(id => this.picked().has(id)));
+  protected readonly allChecked = computed(() => this.mappingIds().length > 0 && this.chosen().length === this.mappingIds().length);
+
+  protected toggle(id: string) {
+    this.picked.update(s => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
+  }
+
+  protected toggleAll() {
+    this.picked.set(this.allChecked() ? new Set() : new Set(this.mappingIds()));
+  }
+
+  protected approveChosen() {
+    const byId = new Map(this.exceptions().map(e => [e.id, e.native_id]));
+    this.approveMany.emit(this.chosen().map(id => byId.get(id)!)); // approved items leave the queue, so chosen() empties itself
+  }
 
   onKeydown(event: KeyboardEvent, currentIndex: number) {
     let newIndex = currentIndex;

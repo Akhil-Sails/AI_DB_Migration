@@ -1,4 +1,5 @@
-import { ChangeDetectionStrategy, Component, computed, effect, input, output, signal } from '@angular/core';
+import { inject, ChangeDetectionStrategy, Component, computed, effect, input, output, signal } from '@angular/core';
+import { DestinationService } from '../../../../core/services/destination.service';
 import { FormsModule } from '@angular/forms';
 import { MappingDiffComponent } from '../../../../shared/components/mapping-diff/mapping-diff.component';
 import { MappingFieldType, MappingProposal, formatMappingName } from '../../review.model';
@@ -44,6 +45,7 @@ const STATUS_LABELS: Record<MappingProposal['status'], string> = {
   ],
 })
 export class MappingCardComponent {
+  readonly dest = inject(DestinationService);
   readonly mapping = input.required<MappingProposal>();
   readonly waiting = input<boolean>(false);
 

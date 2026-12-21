@@ -1,7 +1,7 @@
 @if (visible()) {
   <div class="progress-summary">
     <!-- NEW RISK REPORT SECTION -->
-    @if (riskReport(); as reports) {
+    @if (!migrationComplete() && riskReport(); as reports) {
       <div class="risk-report-section" style="margin-bottom: 1.5rem;">
         <h3 class="risk-report-title"><i class="ph ph-warning-circle"></i> Pre-migration Risk Report</h3>
         
@@ -20,7 +20,7 @@
           }
         </div>
       </div>
-    } @else if (loadingRiskReport()) {
+    } @else if (loadingRiskReport() && !migrationComplete()) {
       <div class="risk-report-section" style="margin-bottom: 1.5rem;">
         <h3 class="risk-report-title"><i class="ph ph-warning-circle"></i> Pre-migration Risk Report</h3>
         <div class="risk-report-loading">
@@ -33,7 +33,7 @@
       <!-- Migration approved but not yet started -->
       <div class="progress-summary__start-banner">
         <span class="progress-summary__start-message">
-          All mappings approved. Ready to migrate data from SQL Server to Elasticsearch.
+          All mappings approved. Ready to migrate data from SQL Server to {{ dest.label() }}.
         </span>
         <button type="button" class="btn-primary" (click)="startMigration()">
           Start Migration
@@ -50,7 +50,9 @@
       </div>
 
       <div class="progress-summary__actions">
-        @if (isPaused()) {
+        @if (migrationComplete()) {
+          <span class="progress-summary__start-message">Migration complete.</span>
+        } @else if (isPaused() || !isRunning()) {
           <button type="button" class="btn-secondary" (click)="resume()">Resume Migration</button>
         } @else {
           <div class="progress-summary__pause">
@@ -66,7 +68,9 @@
             }
           </div>
         }
-        <button type="button" class="btn-danger" (click)="openStopModal()">Stop</button>
+        @if (!migrationComplete() && (isRunning() || isPaused())) {
+          <button type="button" class="btn-danger" (click)="openStopModal()">Stop</button>
+        }
       </div>
     }
   </div>

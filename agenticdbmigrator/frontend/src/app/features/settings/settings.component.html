@@ -5,14 +5,24 @@
   </div>
 }
 
-<div class="w-full mx-auto px-4 py-6" style="height: 100%; display: flex; flex-direction: column;">
+<div class="w-full mx-auto px-4 py-6" style="display: flex; flex-direction: column;">
   <h1 class="page-title" style="flex: 0 0 auto;">Settings</h1>
 
-  <div class="settings-grid" style="flex: 1 1 auto;">
+  <!-- ── Migration name ─────────────────────────────────────── -->
+  <section class="card p-5 name-card" aria-labelledby="name-heading">
+    <h2 id="name-heading" class="text-base font-semibold m-0 mb-3">New migration</h2>
+    <div class="field">
+      <label for="migration-name">Migration name <span class="required">*</span></label>
+      <input id="migration-name" type="text" [formControl]="migrationName" placeholder="e.g. WAS to PostgreSQL" maxlength="120" />
+    </div>
+    <p class="actions__hint">Configure the source, destination and settings below, then review and confirm at the bottom. Nothing is created until you confirm.</p>
+  </section>
+
+  <div class="settings-grid">
     <!-- ── SQL Server ─────────────────────────────────────────── -->
     <section class="card p-5" aria-labelledby="sql-heading">
       <div class="flex items-center gap-2.5 mb-4">
-        <h2 id="sql-heading" class="text-base font-semibold m-0">SQL Server</h2>
+        <h2 id="sql-heading" class="text-base font-semibold m-0">Source DB <span class="src-name">SQL Server</span></h2>
         @if (savedSection() === 'sqlserver') {
           <span class="saved-badge" aria-live="polite">Saved</span>
         }
@@ -43,6 +53,11 @@
             <input id="sql-pass" type="password" formControlName="password" autocomplete="current-password" />
           </div>
         </div>
+        <label class="inline-check" for="sql-encrypt">
+          <input id="sql-encrypt" type="checkbox" formControlName="encrypt" />
+          Encrypt the connection
+        </label>
+        <p class="actions__hint">Turn off for an old SQL Server (2008) that only supports TLS 1.0. Leave on for Azure SQL Managed Instance.</p>
       </form>
 
       <div class="test-row">
@@ -65,17 +80,23 @@
           Test Connection
         </button>
       </div>
+      <p class="actions__hint">Only checks connectivity. No migration is created.</p>
     </section>
 
     <!-- ── Elasticsearch ──────────────────────────────────────── -->
     <section class="card p-5" aria-labelledby="es-heading">
       <div class="flex items-center gap-2.5 mb-4">
-        <h2 id="es-heading" class="text-base font-semibold m-0">Elasticsearch</h2>
-        @if (savedSection() === 'elasticsearch') {
+        <h2 id="es-heading" class="text-base font-semibold m-0">Destination DB</h2>
+        <select class="dest-select" aria-label="Destination DB" [value]="destination()" (change)="setDestination($any($event.target).value)">
+          <option value="elasticsearch">Elasticsearch</option>
+          <option value="postgresql">PostgreSQL</option>
+        </select>
+        @if (savedSection() === 'elasticsearch' || savedSection() === 'postgresql') {
           <span class="saved-badge" aria-live="polite">Saved</span>
         }
       </div>
 
+      @if (destination() === 'elasticsearch') {
       <form [formGroup]="esForm" (focusout)="onEsBlur()" novalidate>
         <div class="field-row">
           <div class="field field--grow">
@@ -121,6 +142,53 @@
           <span class="test-result test-result--err">✗ {{ esTestMsg() }}</span>
         }
       </div>
+      } @else {
+      <form [formGroup]="pgForm" (focusout)="onPgBlur()" novalidate>
+        <div class="field-row">
+          <div class="field field--grow">
+            <label for="pg-host">Host <span class="required">*</span></label>
+            <input id="pg-host" type="text" formControlName="host" placeholder="localhost" />
+          </div>
+          <div class="field field--port">
+            <label for="pg-port">Port</label>
+            <input id="pg-port" type="number" formControlName="port" />
+          </div>
+        </div>
+        <div class="field-row">
+          <div class="field field--grow">
+            <label for="pg-db">Database Name <span class="required">*</span></label>
+            <input id="pg-db" type="text" formControlName="database" placeholder="iverify" />
+          </div>
+          <div class="field field--grow">
+            <label for="pg-schema">Schema</label>
+            <input id="pg-schema" type="text" formControlName="schemaName" placeholder="public" />
+          </div>
+        </div>
+        <div class="field-row">
+          <div class="field field--grow">
+            <label for="pg-user">Username</label>
+            <input id="pg-user" type="text" formControlName="username" autocomplete="username" />
+          </div>
+          <div class="field field--grow">
+            <label for="pg-pass">Password</label>
+            <input id="pg-pass" type="password" formControlName="password" autocomplete="new-password" placeholder="(unchanged if blank)" />
+          </div>
+        </div>
+      </form>
+
+      <div class="test-row">
+        <button class="btn-secondary" type="button" (click)="testPgConnection()" [disabled]="pgForm.invalid || pgTestState() === 'testing'">
+          @if (pgTestState() === 'testing') { <app-spinner size="sm" /> }
+          Test Connection
+        </button>
+        @if (pgTestState() === 'success') {
+          <span class="test-result test-result--ok">✓ {{ pgTestMsg() }}</span>
+        } @else if (pgTestState() === 'error') {
+          <span class="test-result test-result--err">✗ {{ pgTestMsg() }}</span>
+        }
+      </div>
+      <p class="actions__hint">Only checks connectivity. No migration is created.</p>
+      }
     </section>
 
     <!-- ── LLM Configuration ──────────────────────────────────── -->
@@ -340,18 +408,18 @@
         </div>
       </div>
 
-      <!-- ── Start Analysis ─────────────────────────────────────── -->
+      <!-- ── Review & confirm ──────────────────────────────────── -->
       <div class="actions mt-auto pt-4 border-t border-gray-100">
         <button
           class="btn-primary start-analysis-btn"
           type="button"
-          (click)="startAnalysis()"
-          [disabled]="!canStartAnalysis()"
+          (click)="reviewAndStart()"
+          [disabled]="!canReview()"
         >
-          Start Analysis
+          Review &amp; start migration
         </button>
-        @if (!canStartAnalysis()) {
-          <p class="actions__hint">Connect and test SQL Server to proceed.</p>
+        @if (!canReview()) {
+          <p class="actions__hint">Enter a migration name, fill in the destination and test the SQL Server connection to continue.</p>
         }
         @if (analysisError()) {
           <span class="test-result test-result--err">✗ {{ analysisError() }}</span>
@@ -360,3 +428,33 @@
     </section>
   </div>
 </div>
+
+@if (confirmOpen()) {
+  <div class="confirm-overlay" (click)="starting() || confirmOpen.set(false)" (keydown.escape)="starting() || confirmOpen.set(false)">
+    <div class="confirm-dialog" role="dialog" aria-modal="true" aria-labelledby="confirm-title" (click)="$event.stopPropagation()">
+      <h2 id="confirm-title" class="text-base font-semibold m-0 mb-3">Start this migration?</h2>
+      <dl class="confirm-list">
+        <dt>Name</dt><dd>{{ migrationName.value.trim() }}</dd>
+        <dt>Source</dt><dd>SQL Server — {{ sqlForm.value.host }}:{{ sqlForm.value.port }} / {{ sqlForm.value.database }}</dd>
+        <dt>Destination</dt>
+        <dd>
+          @if (destination() === 'postgresql') {
+            PostgreSQL — {{ pgForm.value.host }}:{{ pgForm.value.port }} / {{ pgForm.value.database }} ({{ pgForm.value.schemaName }})
+          } @else {
+            Elasticsearch — {{ esForm.value.host }}:{{ esForm.value.port }} ({{ esForm.value.indexPrefix }})
+          }
+        </dd>
+        <dt>LLM</dt><dd>{{ llmForm.value.provider }}{{ llmForm.value.model ? ' — ' + llmForm.value.model : '' }}</dd>
+        <dt>Batch size</dt><dd>{{ migrationForm.value.batchSize }}</dd>
+      </dl>
+      <p class="actions__hint">Confirming creates the migration and starts the analysis.</p>
+      <div class="confirm-actions">
+        <button class="btn-secondary" type="button" (click)="confirmOpen.set(false)" [disabled]="starting()">Cancel</button>
+        <button class="btn-primary" type="button" (click)="confirmAndStart()" [disabled]="starting()">
+          @if (starting()) { <app-spinner size="sm" /> }
+          Confirm &amp; start migration
+        </button>
+      </div>
+    </div>
+  </div>
+}

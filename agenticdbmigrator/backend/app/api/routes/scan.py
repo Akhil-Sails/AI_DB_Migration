@@ -17,6 +17,7 @@ from app.models.schemas import SqlServerConnectionConfig
 from app.services import connection_config
 from app.services.readiness_report import filter_black_box_report, generate_pdf
 from app.services.readiness_scan_pipeline import run_readiness_scan
+from app.services.sqlserver_odbc import odbc_query
 
 # How long a shared report link stays valid. (M2)
 SHARE_LINK_TTL = timedelta(days=30)
@@ -49,11 +50,7 @@ def _build_connection_url(config: SqlServerConnectionConfig) -> str:
         host=host,
         port=config.port,
         database=config.database,
-        query={
-            "driver": "ODBC Driver 18 for SQL Server",
-            "TrustServerCertificate": "yes",
-            "ApplicationIntent": "ReadOnly",
-        },
+        query={**odbc_query(config.driver, config.encrypt), "ApplicationIntent": "ReadOnly"},
     ).render_as_string(hide_password=False)
 
 

@@ -239,6 +239,20 @@ class ErrorRecord(Base):
     )
 
 
+class ProcessEvent(Base):
+    """One line of a migration's audit trail (stage changes, copy start/finish), shown in the Logs panel."""
+    __tablename__ = "process_events"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    session_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    stage: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    level: Mapped[str] = mapped_column(String(16), nullable=False, default="info")
+    message: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_now)
+
+    __table_args__ = (Index("idx_process_events_session_id", "session_id"),)
+
+
 class LlmCallLog(Base):
     __tablename__ = "llm_call_log"
 
@@ -304,6 +318,8 @@ class Project(Base):
     # rows created before this column existed; those are simply never matched for dedup.
     source_host: Mapped[str | None] = mapped_column(String(255), nullable=True)
     source_database: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    # The settings the user reviewed and confirmed when starting this migration (no secrets).
+    config_snapshot: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     status: Mapped[str] = mapped_column(String(32), nullable=False, default="active")
     last_deployed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(

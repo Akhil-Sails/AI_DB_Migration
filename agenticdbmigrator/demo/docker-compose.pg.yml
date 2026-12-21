@@ -1,0 +1,10 @@
+# Demo-only PostgreSQL 18 target. Throwaway credentials, local use only.
+services:
+  demo-postgres:
+    image: postgres:18
+    container_name: demo-postgres
+    ports: ["5433:5432"]
+    environment:
+      POSTGRES_PASSWORD: "PgcjnOt4PNES4Z"
+      POSTGRES_DB: iverify
+    command: ["postgres", "-c", "shared_preload_libraries=pg_stat_statements"]

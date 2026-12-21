@@ -10,6 +10,7 @@ import {
   inject,
   signal,
 } from '@angular/core';
+import { DestinationService } from '../../core/services/destination.service';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { SocketService } from '../../core/services/socket.service';
@@ -25,6 +26,7 @@ import type { ProposedAggregate } from './aggregate-review.model';
   imports: [FormsModule],
 })
 export class AggregateReviewPanelComponent implements OnInit, OnChanges {
+  readonly dest = inject(DestinationService);
   @Input({ required: true }) sessionId!: string;
   @Input() isReviewPhase = false;
 
@@ -130,5 +132,44 @@ export class AggregateReviewPanelComponent implements OnInit, OnChanges {
 
   decideOrphan(orphan: ProposedAggregate, decision: 'include' | 'skip', indexName?: string): void {
     this.svc.decideOrphan(this.sessionId, orphan.id, decision, indexName);
+  }
+
+  // ── Bulk decisions for orphaned tables ──────────────────────────────────
+  readonly orphanFilter = signal('');
+  private readonly picked = signal<ReadonlySet<string>>(new Set());
+
+  /** Orphans matching the name filter (all of them when it is empty). */
+  readonly visibleOrphans = computed(() => {
+    const q = this.orphanFilter().trim().toLowerCase();
+    return q ? this.orphans().filter((o) => o.aggregate_root.toLowerCase().includes(q)) : this.orphans();
+  });
+  /** Only orphans still waiting for a decision can be ticked. */
+  private readonly undecided = computed(() => this.visibleOrphans().filter((o) => o.status === 'orphaned'));
+  readonly chosen = computed(() => this.undecided().filter((o) => this.picked().has(o.id)));
+  readonly allChecked = computed(() => this.undecided().length > 0 && this.chosen().length === this.undecided().length);
+
+  isPicked(id: string): boolean {
+    return this.picked().has(id);
+  }
+
+  togglePicked(id: string): void {
+    this.picked.update((s) => {
+      const n = new Set(s);
+      n.has(id) ? n.delete(id) : n.add(id);
+      return n;
+    });
+  }
+
+  toggleAllPicked(): void {
+    this.picked.set(this.allChecked() ? new Set() : new Set(this.undecided().map((o) => o.id)));
+  }
+
+  async decideChosen(decision: 'include' | 'skip'): Promise<void> {
+    const ids = this.chosen().map((o) => o.id);
+    if (ids.length === 0) return;
+    const what = decision === 'include' ? 'standalone indexes' : 'excluded';
+    if (!confirm(`Make ${ids.length} table${ids.length === 1 ? '' : 's'} ${what}?`)) return;
+    await this.svc.decideOrphans(this.sessionId, decision, ids);
+    this.picked.set(new Set());
   }
 }

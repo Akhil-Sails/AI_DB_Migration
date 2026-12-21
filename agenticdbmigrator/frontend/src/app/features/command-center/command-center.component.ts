@@ -1,4 +1,5 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, signal, OnInit } from '@angular/core';
+import { DestinationService } from '../../core/services/destination.service';
 import { RouterLink, Router, ActivatedRoute } from '@angular/router';
 import { DashboardService } from '../dashboard/dashboard.service';
 import { PipelineService } from '../../core/services/pipeline.service';
@@ -7,10 +8,13 @@ import { CodeInsightService } from '../code-insight/code-insight.service';
 import { JoinValidationService } from '../code-insight/join-validation.service';
 import { ImpliedRelationship } from '../er-diagram/er-diagram.service';
 
+import { RunningStepComponent } from '../../shared/components/running-step/running-step.component';
 import { PipelineStagesComponent } from '../dashboard/components/pipeline-stages/pipeline-stages.component';
 import { TableStatusGridComponent } from '../dashboard/components/table-status-grid/table-status-grid.component';
 import { AgentQuestionsComponent } from '../dashboard/components/agent-questions/agent-questions.component';
 import { ErDiagramComponent } from '../er-diagram/er-diagram.component';
+import { SessionLogComponent } from '../../layout/session-log.component';
+import { PgMigrationPanelComponent } from '../portfolio/pg-migration-panel/pg-migration-panel.component';
 import { ErrorsPanelComponent } from '../dashboard/components/errors-panel/errors-panel.component';
 import { ProgressSummaryComponent } from '../dashboard/components/progress-summary/progress-summary.component';
 import { SpinnerComponent } from '../../shared/components/spinner/spinner.component';
@@ -25,7 +29,7 @@ import { JoinMismatchSectionComponent } from '../code-insight/components/join-mi
   standalone: true,
   imports: [
     RouterLink,
-    PipelineStagesComponent,
+    PipelineStagesComponent, RunningStepComponent,
     TableStatusGridComponent,
     AgentQuestionsComponent,
     ErDiagramComponent,
@@ -33,10 +37,13 @@ import { JoinMismatchSectionComponent } from '../code-insight/components/join-mi
     ProgressSummaryComponent,
     SpinnerComponent,
     AggregateReviewPanelComponent,
-    JoinMismatchSectionComponent
+    JoinMismatchSectionComponent,
+    PgMigrationPanelComponent,
+    SessionLogComponent
   ]
 })
 export class CommandCenterComponent implements OnInit {
+  readonly dest = inject(DestinationService);
   private router = inject(Router);
   private route = inject(ActivatedRoute);
   readonly dashboardSvc = inject(DashboardService);
@@ -59,7 +66,9 @@ export class CommandCenterComponent implements OnInit {
     if (score >= 65) return 'mid';
     return 'low';
   });
-  readonly tablesTotal = computed(() => this.dashboardSvc.tableStatuses().length);
+  // Excluded tables (PostgreSQL mapping) are a decision, not work left: count them apart from the total.
+  readonly tablesExcluded = computed(() => this.dashboardSvc.tableStatuses().filter(t => t.status === 'excluded').length);
+  readonly tablesTotal = computed(() => this.dashboardSvc.tableStatuses().length - this.tablesExcluded());
   readonly tablesMapped = computed(() => this.dashboardSvc.tableStatuses().filter(t => t.status === 'approved' || t.status === 'migrated').length);
   readonly tablesExceptions = computed(() => this.dashboardSvc.tableStatuses().filter(t => t.status === 'error' || t.status === 'flagged').length);
 
