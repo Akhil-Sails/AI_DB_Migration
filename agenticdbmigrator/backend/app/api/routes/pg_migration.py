@@ -327,10 +327,11 @@ class PiiChange(BaseModel):
     category: str | None = None
     method: str | None = None
     mask: dict | None = None  # masking rule, valid when the column's method is mask
+    source_encrypted: bool | None = None  # the source value is this tool's Fernet / AES-GCM ciphertext: decrypt it first
 
 
 class PiiSettings(BaseModel):
-    """Algorithm and key reference of hash or encrypt. `key` is write-only: it is stored, never returned or logged."""
+    """Algorithm and key reference of hash, encrypt or source (the key of the source's own ciphertext). `key` is write-only: it is stored, never returned or logged."""
     method: str
     algorithm: str | None = None
     key_source: str | None = None
@@ -357,9 +358,10 @@ async def get_pii() -> JSONResponse:
         "rows": rs, "summary": pii.summary(rs), "approved": pii.is_approved(m),
         "mapping_approved": bool(cfg and mapping_store.is_approved(m, cfg.key)),
         "methods": pii.METHODS, "categories": pii.CATEGORIES,
-        "settings": {x: pii.status(x) for x in ("hash", "encrypt")}, "key_problems": pii.key_problems(m),
+        "settings": {x: pii.status(x) for x in ("hash", "encrypt", "source")}, "key_problems": pii.key_problems(m),
         "options": {"hash_algorithms": pii.HASH_ALGORITHMS, "encrypt_algorithms": pii.ENCRYPT_ALGORITHMS,
                     "key_sources": pii.KEY_SOURCES, "nonce_modes": pii.NONCE_MODES,
+                    "source": {"algorithms": pii.ENCRYPT_ALGORITHMS, "key_sources": pii.SOURCE_KEY_SOURCES, "fields": list(pii.SOURCE_FIELDS)},
                     "mask_presets": pii.MASK_PRESETS, "mask_limits": pii.MASK_LIMITS},
     }})
 
@@ -370,7 +372,7 @@ async def change_pii(req: PiiChange) -> JSONResponse:
     if not m:
         return _err("No mapping yet; call /api/pg/mapping/propose first", 404)
     try:
-        pii.update(m, req.keys, req.pii, req.category, req.method, req.mask)
+        pii.update(m, req.keys, req.pii, req.category, req.method, req.mask, req.source_encrypted)
     except ValueError as exc:
         return _err(str(exc), 422)
     rs = pii.rows(m)
@@ -389,7 +391,7 @@ async def change_pii_settings(req: PiiSettings) -> JSONResponse:
         pii.set_settings(req.method, changes, req.key.get_secret_value() if req.key else None)
     except ValueError as exc:
         return _err(str(exc), 422)
-    return JSONResponse({"data": {"settings": {x: pii.status(x) for x in ("hash", "encrypt")},
+    return JSONResponse({"data": {"settings": {x: pii.status(x) for x in ("hash", "encrypt", "source")},
                                   "approved": pii.is_approved(m), "key_problems": pii.key_problems(m)}})
 
 
@@ -420,10 +422,34 @@ async def approve_pii(req: PiiApprove) -> JSONResponse:
     return JSONResponse({"data": {"approved": True, "summary": s, "key_created": key_created}})
 
 
-_copy_state: dict = {"running": False, "tables": {}}
+class _PerMigration:
+    """A dict that is the active migration's own: two migrations never share a copy/validate state or its running flag.
+
+    A request or task that names no migration (an older one without its own settings) uses the shared "" entry.
+    """
+
+    def __init__(self) -> None:
+        self._all: dict[str, dict] = {}
+
+    def _d(self, pid: str | None = None) -> dict:
+        return self._all.setdefault(project_config.active_id() or "" if pid is None else pid, {"running": False, "tables": {}})
+
+    def running_for(self, pid: str | None) -> bool:
+        return bool(self._all.get(pid or "", {}).get("running"))
+
+    def __getitem__(self, k): return self._d()[k]
+    def __setitem__(self, k, v): self._d()[k] = v
+    def get(self, k, default=None): return self._d().get(k, default)
+    def update(self, *a, **kw): self._d().update(*a, **kw)
+    def pop(self, k, *default): return self._d().pop(k, *default)
+    def keys(self): return self._d().keys()
+    def __iter__(self): return iter(self._d())
 
 
-def _for_destination(state: dict) -> dict:
+_copy_state = _PerMigration()
+
+
+def _for_destination(state) -> dict:
     """A copy/validate result belongs to the destination it ran against; another migration sees a clean slate."""
     cfg = _configured()
     if state.get("key") and cfg and state["key"] != cfg.key:
@@ -545,7 +571,7 @@ async def import_crosswalk(req: CrosswalkImport) -> JSONResponse:
     return JSONResponse({"data": {"applied": sum(r["ok"] for r in results), "errors": [r for r in results if not r["ok"]], "summary": m.summary()}})
 
 
-_validate_state: dict = {"running": False, "tables": {}}
+_validate_state = _PerMigration()
 
 
 class ValidateRequest(BaseModel):
@@ -578,7 +604,10 @@ async def start_validate(req: ValidateRequest) -> JSONResponse:
 
     async def work() -> None:
         try:
-            tables = await _in_thread(lambda: count_rows(m, url, cfg, _validate_state["tables"]))
+            # shortcut: the copy result lives in memory, so after a backend restart only the counts speak
+            failed = ({n: t.get("error", "") for n, t in _copy_state["tables"].items() if t.get("status") == "failed"}
+                      if _copy_state.get("key") == cfg.key else {})
+            tables = await _in_thread(lambda: count_rows(m, url, cfg, _validate_state["tables"], failed))
             ok = all(t["status"] == "match" for t in tables.values())
             _validate_state["passed"] = ok
             if req.session_id and ok:  # every count matches: write the report and complete the run

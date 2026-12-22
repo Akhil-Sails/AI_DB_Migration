@@ -182,11 +182,12 @@ def _copy_table(src, pg: psycopg.Connection, tm: TableMapping, mapping: PgMappin
     protect = protect or {}
     prots = [protect.get(f"{tm.source}.{c.source}") for c in cols]  # the approved PII protection, if any
     fixers = []
-    for c in cols:
+    for c, p in zip(cols, prots):
         d = dcols.get(c.dest)
         ref = keys["fk"].get((tm.dest, c.dest)) or (tm.dest if c.dest == dest_pk else None)
+        # the ciphertext is decrypted as it was read: cutting it to the destination length would break it
         fx = _fixer(d["type"], types.get(c.source, {}).get("type", ""), ref,
-                    lambda used, why, col=c.dest: note(col, used, why)) if d else None
+                    lambda used, why, col=c.dest: note(col, used, why)) if d and not getattr(p, "source_encrypted", False) else None
         # a stand-in for a foreign key would point at no parent row: leave the NULL for PostgreSQL to report
         needs_stand_in = d and not d["nullable"] and (tm.dest, c.dest) not in keys["fk"]
         fixers.append((fx, fallback(d["type"]) if needs_stand_in else None, c.dest))

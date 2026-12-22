@@ -158,8 +158,15 @@ export class SettingsService {
       .pipe(map((res) => res.data));
   }
 
-  /** Creates the migration project (only called once the user has confirmed). */
-  createProject(body: { name: string; source_engine: string; target_engine: string; config: unknown }): Observable<{ id: string }> {
+  /** Tests the form's values as typed; nothing is saved, so the global defaults stay as they are. */
+  testDraft(type: 'sqlserver' | 'elasticsearch' | 'postgresql', config: unknown): Observable<{ success: boolean; message: string }> {
+    return this.http
+      .post<{ data: { success: boolean; message: string } }>(`${environment.apiUrl}/api/projects/connections/test`, { type, config })
+      .pipe(map((res) => res.data));
+  }
+
+  /** Creates the migration project (only called once the user has confirmed). `settings` is kept by that migration only. */
+  createProject(body: { name: string; source_engine: string; target_engine: string; config: unknown; settings?: unknown }): Observable<{ id: string }> {
     return this.http
       .post<{ data: { id: string } }>(`${environment.apiUrl}/api/projects`, body)
       .pipe(map((res) => res.data));

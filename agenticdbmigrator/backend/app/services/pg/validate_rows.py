@@ -14,9 +14,14 @@ from app.services.pg.config import PgConfig
 from app.services.pg.mapping import PgMapping
 
 
-def count_rows(mapping: PgMapping, source_url: str, cfg: PgConfig, progress: dict | None = None) -> dict:
-    """{source table: {status: match|mismatch|error, source, dest | error}}; `progress` is updated live."""
+def count_rows(mapping: PgMapping, source_url: str, cfg: PgConfig, progress: dict | None = None,
+               copy_failed: dict[str, str] | None = None) -> dict:
+    """{source table: {status: match|mismatch|error, source, dest | error}}; `progress` is updated live.
+
+    `copy_failed` = tables whose copy failed ({table: reason}): equal counts (e.g. 0 = 0) must not hide that.
+    """
     progress = progress if progress is not None else {}
+    copy_failed = copy_failed or {}
     approved = [t for t in mapping.tables if t.status == "approved" and t.dest]
     for t in approved:
         progress[t.source] = {"status": "pending"}
@@ -24,6 +29,9 @@ def count_rows(mapping: PgMapping, source_url: str, cfg: PgConfig, progress: dic
     try:
         with src_engine.connect() as src, psycopg.connect(cfg.url().replace("+psycopg", "", 1)) as pg:
             for t in approved:
+                if t.source in copy_failed:
+                    progress[t.source] = {"status": "error", "error": f"The copy of this table failed: {copy_failed[t.source]}"}
+                    continue
                 progress[t.source] = {"status": "running"}
                 try:
                     n_src = int(src.execute(text(f"SELECT COUNT_BIG(*) FROM {_sql_table(t.source)}")).scalar())

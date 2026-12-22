@@ -569,7 +569,7 @@ async def test_manifest_references_env_and_vault(monkeypatch, vault) -> None:
 async def test_get_pii_shows_settings_options_and_key_problems() -> None:
     await _save_approved_mapping()
     data = json.loads((await get_pii()).body)["data"]
-    assert set(data["settings"]) == {"hash", "encrypt"} and data["key_problems"] == []
+    assert set(data["settings"]) == {"hash", "encrypt", "source"} and data["key_problems"] == []
     assert data["settings"]["encrypt"]["algorithm"] == "fernet" and data["settings"]["hash"]["algorithm"] == "hmac-sha256"
     assert set(data["settings"]["hash"]) >= {"key_source", "key_set", "fingerprint", "problem", "per_column"}
     o = data["options"]

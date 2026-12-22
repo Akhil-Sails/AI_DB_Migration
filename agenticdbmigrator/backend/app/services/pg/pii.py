@@ -52,9 +52,12 @@ NONCE_MODES = {"random": "Random per value (recommended; same value gives a diff
                "deterministic": "Derived from the value (same value gives the same result, so equality and joins survive)"}
 _HASH_LEN = {"hmac-sha256": 64, "sha256": 64, "hmac-sha512": 128, "sha512": 128}  # hex characters
 _DEFAULTS = {"hash": {"algorithm": "hmac-sha256", "key_source": "generated", "per_column": False},
-             "encrypt": {"algorithm": "fernet", "key_source": "generated", "nonce": "random"}}
-_ALGORITHMS = {"hash": HASH_ALGORITHMS, "encrypt": ENCRYPT_ALGORITHMS}
+             "encrypt": {"algorithm": "fernet", "key_source": "generated", "nonce": "random"},
+             "source": {"algorithm": "fernet", "key_source": "env"}}  # the key that produced the ciphertext already in the source
+_ALGORITHMS = {"hash": HASH_ALGORITHMS, "encrypt": ENCRYPT_ALGORITHMS, "source": ENCRYPT_ALGORITHMS}
 _REF_FIELDS = ("env", "file", "vault_url", "secret_name")  # where a key lives: kept as a reference, never the key itself
+SOURCE_KEY_SOURCES = {k: v for k, v in KEY_SOURCES.items() if k != "generated"}  # an existing key cannot be invented
+SOURCE_FIELDS = ("algorithm", "key_source", *_REF_FIELDS)
 
 MASK_PRESETS = {
     "last4": {"label": "Keep the last 4", "mask": {"keep_first": 0, "keep_last": 4, "char": "*", "keep_separators": False, "keep_domain": False}},
@@ -113,21 +116,26 @@ def _enc_len(algorithm: str, n: int) -> int:
 
 
 def allowed(src_type: str, dest_type: str, nullable: bool, generated: bool = False,
-            hash_len: int = 64, enc_alg: str = "fernet") -> list[str]:
+            hash_len: int = 64, enc_alg: str = "fernet", source_encrypted: bool = False) -> list[str]:
     """Methods that fit the destination column; a method whose output would not fit is not offered.
 
     A column of a table the copy creates (`generated`) is created as text when it is hashed or encrypted, so those fit.
+    A source-encrypted column is decrypted to text first, so its source type does not matter and "none" is never offered.
     """
     fam, room = _family(dest_type or ""), _length(dest_type or "")  # room None = unbounded text
-    out = ["none"]
+    if source_encrypted and generated:
+        fam, room = "str", None  # created as text (see text_columns)
+    text_in = source_encrypted or _family(map_type(src_type or "").sql) != "bin"  # raw bytes cannot be encrypted or masked as text
+    out = [] if source_encrypted else ["none"]
     if fam == "str":
-        out.append("mask")
+        if text_in:
+            out.append("mask")
         if generated or room is None or room >= hash_len:
             out.append("hash")
         src_len = _length(src_type or "")
-        if generated or room is None or (src_len is not None and room >= _enc_len(enc_alg, src_len * 4)):  # 4 = UTF-8 worst case per char
+        if text_in and (generated or room is None or (src_len is not None and room >= _enc_len(enc_alg, src_len * 4))):  # 4 = UTF-8 worst case per char
             out.append("encrypt")
-    elif fam in ("date", "ts"):
+    elif fam in ("date", "ts") and not source_encrypted:
         out.append("generalize")
     if nullable:
         out.append("redact")
@@ -136,18 +144,25 @@ def allowed(src_type: str, dest_type: str, nullable: bool, generated: bool = Fal
 
 # ── stored classifications ──────────────────────────────────────────────────
 
+def _file(base: Path) -> Path:  # the active migration's own copy, else the global file
+    from app.services import project_config
+
+    return project_config.state_file(base)
+
+
 def _load() -> dict:
     try:
-        return json.loads(_PATH.read_text(encoding="utf-8")) if _PATH.exists() else {}
+        return json.loads(_file(_PATH).read_text(encoding="utf-8")) if _file(_PATH).exists() else {}
     except ValueError:
         return {}
 
 
 def _save(data: dict) -> None:
-    _PATH.parent.mkdir(exist_ok=True)
-    tmp = _PATH.with_suffix(".tmp")
+    path = _file(_PATH)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps(data, indent=1), encoding="utf-8")
-    tmp.replace(_PATH)
+    tmp.replace(path)
 
 
 def default_mask(category: str | None) -> dict:
@@ -178,9 +193,9 @@ def _check_mask(o: Any) -> dict:
     return dict(o)
 
 
-def rows(m: PgMapping) -> list[dict]:
+def rows(m: PgMapping, saved: dict | None = None) -> list[dict]:
     """One row per mapped column of an approved table: the detection, overlaid with what the person decided."""
-    saved = _load().get("columns", {})
+    saved = _load().get("columns", {}) if saved is None else saved
     hash_len, enc_alg = _HASH_LEN[settings("hash")["algorithm"]], settings("encrypt")["algorithm"]
     out = []
     for t in sorted(m.tables, key=lambda x: x.source):
@@ -195,16 +210,19 @@ def rows(m: PgMapping) -> list[dict]:
             if generated:
                 dst = {"type": map_type(src.get("type", "")).sql, "nullable": src.get("nullable", True)}
             cat, method = detect(c.source)
-            ok = allowed(src.get("type", ""), dst["type"], dst.get("nullable", True), generated, hash_len, enc_alg)
+            key = f"{t.source}.{c.source}"
+            mine = saved.get(key, {})
+            enc_src = bool(mine.get("source_encrypted", False))
+            ok = allowed(src.get("type", ""), dst["type"], dst.get("nullable", True), generated, hash_len, enc_alg, enc_src)
             row = {
-                "key": f"{t.source}.{c.source}", "table": t.source, "column": c.source,
+                "key": key, "table": t.source, "column": c.source,
                 "dest_table": t.dest, "dest_column": c.dest,
                 "source_type": src.get("type", ""), "dest_type": dst["type"], "generated": generated,
                 "detected": cat is not None, "pii": cat is not None, "category": cat or "",
-                "method": method if method in ok else "none", "allowed": ok,
+                "method": method if method in ok else "none", "allowed": ok, "source_encrypted": enc_src,
             }
-            mine = saved.get(row["key"], {})
             row.update({k: v for k, v in mine.items() if k in ("pii", "category", "method")})
+            row["pii"] = row["pii"] or enc_src  # a source-encrypted column is always reviewed: its plaintext must not land as is
             row["mask"] = default_mask(row["category"]) | mine.get("mask", {})
             out.append(row)
     return out
@@ -224,7 +242,7 @@ def summary(rs: list[dict]) -> dict:
 
 
 def update(m: PgMapping, keys: list[str], pii: bool | None, category: str | None, method: str | None,
-           mask: dict | None = None) -> None:
+           mask: dict | None = None, source_encrypted: bool | None = None) -> None:
     """Record a decision for some columns. Raises ValueError (nothing saved) when a key, method or masking rule is not valid."""
     by_key = {r["key"]: r for r in rows(m)}
     if bad := [k for k in keys if k not in by_key]:
@@ -236,9 +254,15 @@ def update(m: PgMapping, keys: list[str], pii: bool | None, category: str | None
     mask = _check_mask(mask) if mask is not None else None
     data = _load()
     cols = data.setdefault("columns", {})
+    if source_encrypted is not None:  # the flag changes which methods fit, so validate the rest against the new state
+        for k in keys:
+            cols[k] = cols.get(k, {}) | {"source_encrypted": source_encrypted}
+        by_key = {r["key"]: r for r in rows(m, cols)}
     for k in keys:
         r = by_key[k]
         d = {x: r[x] for x in ("pii", "category", "method")} | cols.get(k, {})
+        if source_encrypted is not None and d["method"] not in r["allowed"]:
+            d["method"] = "none"  # the old choice does not fit the new flag: choose again
         if pii is not None:
             d["pii"] = pii
         if category is not None:
@@ -294,6 +318,8 @@ def _derive(raw: str, method: str) -> bytes:
             return b
     except ValueError:
         pass
+    if method == "source":  # must equal the key that made the ciphertext, so a passphrase cannot be derived into it
+        raise ValueError("The source key must be a base64-encoded 32-byte key, the one that encrypted the source values")
     if len(raw) < 12:
         raise ValueError("A key must be a base64 32-byte key or a passphrase of at least 12 characters")
     return hashlib.scrypt(raw.encode(), salt=b"agenticdbmigrator-pii-v1:" + method.encode(), n=2**14, r=8, p=1, dklen=32)
@@ -331,6 +357,8 @@ def _resolve(method: str, create: bool = False) -> bytes | None:
     without any key value) when the key cannot be read."""
     s = settings(method)
     src = s["key_source"]
+    if method == "source" and src == "generated":  # only reachable from a hand-edited settings file
+        raise ValueError("A source key cannot be generated: it must be the key that encrypted the source values")
     if src == "generated":
         if not _KEY.exists() and not create:
             return None
@@ -348,8 +376,8 @@ def _resolve(method: str, create: bool = False) -> bytes | None:
     else:
         try:
             raw = Path(s.get("file") or "").read_text(encoding="utf-8").strip()
-        except OSError:
-            raise ValueError(f"Cannot read the secret file {s.get('file') or '(not named)'}") from None
+        except (OSError, UnicodeDecodeError):  # no path in the text: a key pasted into the path box must not be echoed
+            raise ValueError("Cannot read the secret file (check the path and that it is a text file)") from None
         if not raw:
             raise ValueError("The secret file is empty")
     return _derive(raw, method)
@@ -371,14 +399,15 @@ def status(method: str) -> dict:
 
 
 def set_settings(method: str, changes: dict, key: str | None = None) -> None:
-    """Change the algorithm, key source and key reference of 'hash' or 'encrypt', optionally storing a typed key.
+    """Change the algorithm, key source and key reference of 'hash', 'encrypt' or 'source' (the key of the source's own
+    ciphertext), optionally storing a typed key.
     `changes` may hold algorithm, key_source, env, file, vault_url, secret_name, nonce, per_column. ValueError if invalid."""
     if method not in _DEFAULTS:
-        raise ValueError("Settings exist only for hash and encrypt")
+        raise ValueError("Settings exist only for hash, encrypt and source")
     s = settings(method) | {k: v.strip() if isinstance(v, str) else v for k, v in changes.items() if v is not None}
     if s["algorithm"] not in _ALGORITHMS[method]:
         raise ValueError(f"Unknown algorithm '{s['algorithm']}'")
-    if s["key_source"] not in KEY_SOURCES:
+    if s["key_source"] not in (SOURCE_KEY_SOURCES if method == "source" else KEY_SOURCES):
         raise ValueError(f"Unknown key source '{s['key_source']}'")
     if s.get("nonce", "random") not in NONCE_MODES:
         raise ValueError(f"Unknown nonce mode '{s['nonce']}'")
@@ -411,7 +440,9 @@ def key_problems(m: PgMapping) -> list[dict]:
 
 
 def _keyed_in_use(rs: list[dict]) -> set[str]:
-    return {r["method"] for r in rs if r["pii"]} & set(_DEFAULTS)
+    # the source key matters only when some value is actually decrypted (redact skips it)
+    used = {"source"} if any(r["source_encrypted"] and r["method"] != "redact" for r in rs) else set()
+    return ({r["method"] for r in rs if r["pii"]} & {"hash", "encrypt"}) | used
 
 
 # ── approval ────────────────────────────────────────────────────────────────
@@ -419,8 +450,9 @@ def _keyed_in_use(rs: list[dict]) -> set[str]:
 def signature(m: PgMapping) -> str:
     """Changes with any mapped column or classification, so an approval cannot outlive an edit."""
     rs = rows(m)
-    flat = [[r["key"], r["pii"], r["method"], r["mask"] if r["pii"] and r["method"] == "mask" else None] for r in rs]
-    # the algorithm, key source and key fingerprint of every keyed method in use: a changed key undoes the approval
+    flat = [[r["key"], r["pii"], r["method"], r["mask"] if r["pii"] and r["method"] == "mask" else None,
+             *(["source-encrypted"] if r["source_encrypted"] else [])] for r in rs]  # (absent when off: earlier approvals stay valid)
+    # the algorithm, key source and key fingerprint of every keyed method in use (the source key too): a changed key undoes the approval
     keyed = {meth: status(meth) for meth in _keyed_in_use(rs)}
     return hashlib.sha1(json.dumps([flat, keyed], sort_keys=True).encode()).hexdigest()[:12]
 
@@ -432,7 +464,7 @@ def is_approved(m: PgMapping) -> bool:
 def approve(m: PgMapping) -> bool:
     """Record the approval; returns True when a local key file had to be created for hash/encrypt."""
     new_key = False
-    for meth in _keyed_in_use(rows(m)):
+    for meth in _keyed_in_use(rows(m)) - {"source"}:  # a source key is never created here
         if settings(meth)["key_source"] == "generated" and not _KEY.exists():
             _resolve(meth, create=True)
             new_key = True
@@ -450,14 +482,17 @@ def _write_manifest(m: PgMapping) -> None:
         "approved_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "keys": {meth: status(meth) for meth in sorted(_keyed_in_use(rs))},
         "columns": [{"source": r["key"], "destination": f"{r['dest_table']}.{r['dest_column']}", "category": r["category"],
-                     "method": r["method"], **({"mask": r["mask"]} if r["method"] == "mask" else {})} for r in rs],
+                     "method": r["method"], "source_encrypted": r["source_encrypted"],
+                     **({"mask": r["mask"]} if r["method"] == "mask" else {})} for r in rs],
     }
-    _MANIFEST.write_text(json.dumps(doc, indent=1), encoding="utf-8")
+    path = _file(_MANIFEST)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(doc, indent=1), encoding="utf-8")
 
 
 def manifest() -> dict | None:
     try:
-        return json.loads(_MANIFEST.read_text(encoding="utf-8")) if _MANIFEST.exists() else None
+        return json.loads(_file(_MANIFEST).read_text(encoding="utf-8")) if _file(_MANIFEST).exists() else None
     except ValueError:
         return None
 
@@ -496,15 +531,21 @@ def _year(v: Any) -> Any:
     return v.replace(month=1, day=1) if isinstance(v, date) else None  # not a date: store nothing rather than the original
 
 
+def _is_bin(v: Any) -> bool:
+    return isinstance(v, (bytes, bytearray, memoryview))
+
+
 def _hasher(algorithm: str, key: bytes, column: str | None = None) -> Callable[[Any], str]:
-    """`column` (set when "different key per column" is on) is mixed into the key, so equal values in two columns differ."""
+    """`column` (set when "different key per column" is on) is mixed into the key, so equal values in two columns differ.
+    Binary values are hashed as they are, anything else as its text."""
     digest = hashlib.sha512 if algorithm.endswith("512") else hashlib.sha256
     if column:
         key = hashlib.sha256(key + b"|col:" + column.encode()).digest()
+    data = lambda v: bytes(v) if _is_bin(v) else str(v).encode()  # noqa: E731
     if algorithm.startswith("hmac"):
         k = hashlib.sha256(b"pii-hash:" + key).digest()  # not the raw key, so hash and encrypt never share key bytes
-        return lambda v: hmac.new(k, str(v).encode(), digest).hexdigest()
-    return lambda v: digest(key + str(v).encode()).hexdigest()  # the key is the salt
+        return lambda v: hmac.new(k, data(v), digest).hexdigest()
+    return lambda v: digest(key + data(v)).hexdigest()  # the key is the salt
 
 
 def _encryptor(algorithm: str, key: bytes, nonce: str = "random") -> Callable[[Any], str]:
@@ -521,15 +562,63 @@ def _encryptor(algorithm: str, key: bytes, nonce: str = "random") -> Callable[[A
     return lambda v: f.encrypt(str(v).encode()).decode()
 
 
-def protector(method: str, mask: dict | None = None, column: str | None = None) -> Callable[[Any], Any] | None:
-    """The function that protects one value. For hash/encrypt it reads the key as configured; ValueError if it cannot."""
-    if method == "mask":
-        return lambda v: _mask(v, mask)
-    if method in ("hash", "encrypt"):
-        key, s = _resolve(method, create=True), settings(method)
-        if method == "hash":
-            return _hasher(s["algorithm"], key, column if s["per_column"] else None)
-        return _encryptor(s["algorithm"], key, s["nonce"])
+def _decryptor(algorithm: str, key: bytes, column: str) -> Callable[[Any], str]:
+    """Reads what this tool's own encrypt writes. By the type read from the source: Fernet takes the token as str or bytes;
+    AES-256-GCM takes base64(nonce + data + tag) as str, or the raw nonce + data + tag as bytes. Any failure names the column only."""
+    g = AESGCM(key) if algorithm == "aes-256-gcm" else None
+    f = None if g else Fernet(base64.urlsafe_b64encode(key))
+
+    def dec(v: Any) -> str:
+        try:
+            if not isinstance(v, str | bytes | bytearray | memoryview):  # an int would otherwise become that many zero bytes
+                raise TypeError
+            if f:
+                return f.decrypt(v if isinstance(v, str | bytes) else bytes(v)).decode()
+            if isinstance(v, str):  # CHAR(n) padding or a trailing newline must not break the base64
+                raw = base64.b64decode(v.strip(), validate=True)
+            else:
+                raw = bytes(v)
+            try:
+                return g.decrypt(raw[:12], raw[12:], None).decode()
+            except Exception:
+                if isinstance(v, str):
+                    raise
+                # the base64 text this tool writes, stored in a varbinary column: the tag authenticates this retry too
+                raw = base64.b64decode(bytes(v).strip(), validate=True)
+                return g.decrypt(raw[:12], raw[12:], None).decode()
+        except Exception:  # wrong key, tampered, not ciphertext: say where, never what (no value, no key)
+            raise ValueError(f"source decrypt failed for column {column}") from None
+    return dec
+
+
+def protector(method: str, mask: dict | None = None, column: str | None = None,
+              source_encrypted: bool = False) -> Callable[[Any], Any] | None:
+    """The function that protects one value. For hash/encrypt it reads the key as configured; ValueError if it cannot.
+    A source-encrypted column is first decrypted with the source key, then protected with the chosen method (the
+    destination key is a separate setting); redact skips the decryption."""
+    if source_encrypted and method != "redact":
+        if method not in ("hash", "encrypt", "mask"):
+            raise ValueError(f"{column}: a source-encrypted column needs Hash, Encrypt, Mask or Redact")
+        s = settings("source")
+        dec, inner = _decryptor(s["algorithm"], _resolve("source"), column or "column"), protector(method, mask, column)
+
+        def decrypt_then_protect(v: Any) -> Any:
+            return inner(dec(v))
+        decrypt_then_protect.source_encrypted = True  # copy_rows must hand it the raw value, not a type-converted one
+        return decrypt_then_protect
+    if method in ("mask", "encrypt"):
+        def text_only(v: Any, fn: Callable[[Any], Any]) -> Any:
+            if _is_bin(v):  # str(b"..") would store the Python repr, not the data
+                raise ValueError(f"binary value in {column or 'column'}: mark it as source-encrypted or choose hash/redact")
+            return fn(v)
+        if method == "mask":
+            return lambda v: text_only(v, lambda x: _mask(x, mask))
+        s = settings("encrypt")
+        enc = _encryptor(s["algorithm"], _resolve("encrypt", create=True), s["nonce"])
+        return lambda v: text_only(v, enc)
+    if method == "hash":
+        s = settings("hash")
+        return _hasher(s["algorithm"], _resolve("hash", create=True), column if s["per_column"] else None)
     if method == "generalize":
         return _year
     if method == "redact":
@@ -538,12 +627,14 @@ def protector(method: str, mask: dict | None = None, column: str | None = None) 
 
 
 def text_columns(m: PgMapping) -> set[str]:
-    """PII columns of generated tables that are hashed or encrypted: created as text (see ddl.generate_ddl)."""
-    return {r["key"] for r in rows(m) if r["pii"] and r["generated"] and r["method"] in ("hash", "encrypt")}
+    """PII columns of generated tables that are hashed or encrypted (or masked after a source decryption): created as
+    text (see ddl.generate_ddl)."""
+    return {r["key"] for r in rows(m) if r["pii"] and r["generated"]
+            and (r["method"] in ("hash", "encrypt") or (r["source_encrypted"] and r["method"] == "mask"))}
 
 
 def protectors(m: PgMapping) -> dict[str, Callable[[Any], Any]]:
     """{'<source table>.<source column>': function} for every PII column that has a method. Raises if not approved."""
     if not is_approved(m):
         raise RuntimeError("PII review is not approved: use the PII protection tab in the PostgreSQL panel")
-    return {r["key"]: p for r in rows(m) if r["pii"] and (p := protector(r["method"], r["mask"], r["key"]))}
+    return {r["key"]: p for r in rows(m) if r["pii"] and (p := protector(r["method"], r["mask"], r["key"], r["source_encrypted"]))}

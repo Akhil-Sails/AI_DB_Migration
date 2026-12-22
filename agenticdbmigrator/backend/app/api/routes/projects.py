@@ -26,6 +26,8 @@ class ProjectCreate(BaseModel):
     target_engine: str
     # The settings the user confirmed (source, destination, LLM, ...). Secrets are dropped on save.
     config: dict | None = None
+    # The full form (secrets included) laid over the global defaults for this migration only; the globals stay as they are.
+    settings: dict[str, dict] | None = None
 
 
 _SECRET_HINTS = (
@@ -78,7 +80,12 @@ async def create_project(data: ProjectCreate) -> dict:
         )
         await db.commit()
         # The Settings page was just confirmed for this migration: keep a copy that later edits there cannot change.
-        project_config.freeze(project.id)
+        frozen = project_config.freeze(project.id)
+        if data.settings:
+            try:
+                project_config.save(project.id, _merge(frozen, data.settings))
+            except ValueError as exc:
+                raise HTTPException(status_code=422, detail=str(exc).splitlines()[0]) from exc
         return {"data": await get_project_portfolio_card(db, project)}
 
 
@@ -189,6 +196,11 @@ def _merge(old: dict, incoming: dict) -> dict:
         secret = project_config.SECRETS.get(section)
         if secret and not values.get(secret):
             new[secret] = merged.get(section, {}).get(secret, "")
+        if section == "elasticsearch" and not values.get("password"):  # the form never knows the password: keep the stored one, else the .env defaults
+            from app.core.config import settings
+
+            new["password"] = new["password"] or settings.ES_PASSWORD
+            new["username"] = values.get("username") or merged.get(section, {}).get("username") or settings.ES_USER
         merged[section] = _MODELS[section](**new).model_dump()  # validates types and required fields
     return merged
 
@@ -252,7 +264,7 @@ def _busy(runs, analysed: frozenset[str] | set[str] = frozenset()) -> bool:
             return bool(r.session_id and migration_state.is_running(r.session_id))
         return r.status in _BUSY or bool(r.session_id and migration_state.is_running(r.session_id))
 
-    return any(_run_busy(r) for r in runs) or bool(pg_migration._copy_state["running"])
+    return any(_run_busy(r) for r in runs) or pg_migration._copy_state.running_for(runs[0].project_id if runs else None)
 
 
 class ConnectionsUpdate(BaseModel):
@@ -297,17 +309,14 @@ async def _test_llm() -> tuple[bool, str]:
     return True, "The model answered: " + str(getattr(reply, "content", reply)).strip()[:40]
 
 
-@router.post("/{project_id}/connections/test")
-async def test_project_connection(project_id: str, body: ConnectionTest) -> dict:
+async def _run_test(body: ConnectionTest, old: dict) -> dict:
+    """Test the form's values over `old` without saving anything."""
     from app.api.routes.connections import _test_elasticsearch, _test_sqlserver
     from app.services.pg import connection
 
     section = {"postgresql": "pg"}.get(body.type, body.type)
     if section not in ("sqlserver", "elasticsearch", "pg", "llm"):
         raise HTTPException(status_code=400, detail=f"Unknown connection type: {body.type}")
-    async with async_session_factory() as db:
-        project = await _project_or_404(db, project_id)
-    old, _ = _stored(project)
     try:
         candidate = _merge(old, {section: body.config} if body.config else {})  # tests the form, saved or not
     except ValueError as exc:
@@ -332,3 +341,18 @@ async def test_project_connection(project_id: str, body: ConnectionTest) -> dict
                 except Exception as exc:
                     ok, msg = False, str(exc).splitlines()[0][:300]
     return {"data": {"success": ok, "message": msg}}
+
+
+@router.post("/connections/test")
+async def test_new_connection(body: ConnectionTest) -> dict:
+    """The New migration form tests what is typed over the global defaults and saves nothing."""
+    with project_config.unscoped():
+        base = project_config.current()
+    return await _run_test(body, base)
+
+
+@router.post("/{project_id}/connections/test")
+async def test_project_connection(project_id: str, body: ConnectionTest) -> dict:
+    async with async_session_factory() as db:
+        project = await _project_or_404(db, project_id)
+    return await _run_test(body, _stored(project)[0])

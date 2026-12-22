@@ -59,6 +59,14 @@ async def configure_sqlserver(config: SqlServerConnectionConfig) -> JSONResponse
 
 @router.put("/elasticsearch")
 async def configure_elasticsearch(config: ElasticsearchConnectionConfig) -> JSONResponse:
+    # Blank credentials mean "unchanged" (the form never knows the saved password): keep the stored ones,
+    # else the .env defaults. Without this, saving the form wiped the password and Migrate failed with 401.
+    if not config.password:
+        keep = connection_config.get_elasticsearch_config()
+        from app.core.config import settings  # the .env defaults, when nothing usable is stored
+
+        config = config.model_copy(update={"password": keep.password or settings.ES_PASSWORD,
+                                           "username": config.username or keep.username or settings.ES_USER})
     connection_config.set_elasticsearch(config)
     return JSONResponse({"data": {"status": "saved"}})
 

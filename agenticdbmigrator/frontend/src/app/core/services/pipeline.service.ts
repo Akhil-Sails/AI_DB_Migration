@@ -20,6 +20,7 @@ export class PipelineService {
   private http = inject(HttpClient);
   private dashboardSvc = inject(DashboardService);
 
+  private analyzeRetry?: ReturnType<typeof setTimeout>;
   readonly currentStage = signal<PipelineStage>('CONNECT');
   readonly pipelineState = signal<PipelineState | null>(null);
   /** A click on a stepper step: the PostgreSQL panel opens on that tab. `n` makes repeat clicks on the same tab count. */
@@ -77,6 +78,10 @@ export class PipelineService {
         if (state) {
           this.pipelineState.set(state);
           this.setStage(state.currentStage);
+          // The analysis finishes within seconds, often before this page has joined the session's socket room, so
+          // its stage-change event is lost and the page would sit on "Analyzing" until reloaded: ask again.
+          clearTimeout(this.analyzeRetry);
+          if (state.currentStage === 'ANALYZE' || state.currentStage === 'CONNECT') this.analyzeRetry = setTimeout(() => this.refresh(), 3000);
         }
       });
   }

@@ -33,8 +33,9 @@
             <div class="row cfgs">
               @for (m of piiKeyed(); track m) {
                 @let d = draft[m];
-                <div class="card cfg">
-                  <b>{{ m === 'hash' ? 'Hashing' : 'Encryption' }} settings</b>
+                <div class="card cfg" role="group" [attr.aria-label]="piiTitle(m)">
+                  <b>{{ piiTitle(m) }}</b>
+                  @if (m === 'source') { <small class="muted">Only needed for columns that are already encrypted in SQL Server with this tool's Fernet / AES-256-GCM format. Must be the 32-byte base64 key that encrypted the source data; passphrases are not accepted.</small> }
                   <label>Algorithm
                     <select [(ngModel)]="d.algorithm">@for (a of keys(piiAlgos(m)); track a) { <option [value]="a">{{ piiAlgos(m)[a] }}</option> }</select>
                   </label>
@@ -45,13 +46,13 @@
                   }
                   @if (m === 'encrypt' && d.algorithm === 'fernet') { <small class="muted">Fernet generates its own random IV per value.</small> }
                   <label>Key source
-                    <select [(ngModel)]="d.key_source">@for (k of keys(p.options.key_sources); track k) { <option [value]="k">{{ p.options.key_sources[k] }}</option> }</select>
+                    <select [(ngModel)]="d.key_source">@for (k of keys(piiKeySources(m)); track k) { <option [value]="k">{{ piiKeySources(m)[k] }}</option> }</select>
                   </label>
                   @switch (d.key_source) {
                     @case ('generated') { <small class="muted">A key file is created in the backend folder when you approve; back it up.</small> }
                     @case ('entered') {
-                      <label>{{ m === 'hash' ? (d.algorithm.startsWith('hmac') ? 'Secret key' : 'Salt') : 'Encryption key' }}
-                        <input type="password" autocomplete="new-password" [(ngModel)]="d.key" placeholder="Key or passphrase (min 12 characters)" />
+                      <label>{{ m === 'hash' ? (d.algorithm.startsWith('hmac') ? 'Secret key' : 'Salt') : m === 'source' ? 'Source key' : 'Encryption key' }}
+                        <input type="password" autocomplete="new-password" [(ngModel)]="d.key" [placeholder]="m === 'source' ? '32-byte base64 key' : 'Key or passphrase (min 12 characters)'" />
                       </label>
                       @if (d.key_set) { <small class="muted">A key is stored (fingerprint {{ d.fingerprint }}). Leave empty to keep it.</small> }
                     }
@@ -67,8 +68,10 @@
                     <small class="muted">Breaks joins between columns; off by default.</small>
                   }
                   <div class="row">
-                    <button class="b" [disabled]="busy() || !piiDraftOk(d)" (click)="piiSaveSettings(m)">Save settings</button>
-                    @if (d.problem) { <span class="bad">{{ d.problem }}</span> }
+                    <button class="b" [disabled]="busy() || !piiDraftOk(d, m)" (click)="piiSaveSettings(m)">Save settings</button>
+                    @if (d.key_source === 'entered' && d.key && !piiDraftOk(d, m)) {
+                      <span class="bad">{{ m === 'source' ? 'Too short: a source key is 43–44 characters of base64 (32 bytes).' : 'Too short: use at least 12 characters.' }}</span>
+                    } @else if (d.problem) { <span class="bad">{{ d.problem }}</span> }
                     @else if (d.key_set) { <span class="muted">Key in use: fingerprint {{ d.fingerprint }}</span> }
                     @else if (d.key_source === 'generated') { <span class="muted">Key will be created on approval</span> }
                   </div>
@@ -106,15 +109,18 @@
               <button class="b" [disabled]="busy() || !bulkMethod" (click)="piiApplyBulk()">Apply method</button>
               <button class="b" [disabled]="busy()" (click)="piiBulk({ pii: true })">Mark as PII</button>
               <button class="b" [disabled]="busy()" (click)="piiBulk({ pii: false })">Not PII</button>
+              <button class="b" [disabled]="busy()" (click)="piiBulk({ source_encrypted: true })">Mark source-encrypted</button>
+              <button class="b" [disabled]="busy()" (click)="piiBulk({ source_encrypted: false })">Clear source-encrypted</button>
               <button class="b" (click)="piiClear()">Clear</button>
             </div>
             @if (bulkMethod === 'mask') { <ng-container [ngTemplateOutlet]="maskFields" [ngTemplateOutletContext]="{ r: null, m: bulkMask }" /> }
             @else if (bulkMethod === 'hash' || bulkMethod === 'encrypt') { <p class="muted">Uses the {{ bulkMethod === 'hash' ? 'Hashing' : 'Encryption' }} settings above.</p> }
           }
+          <p class="muted">Source encrypted: the tool decrypts the value with the source key, then protects it with the destination method and key above.</p>
           <table class="pg-grid striped">
             <thead><tr>
               <th><input type="checkbox" [checked]="piiAllShown()" (change)="piiToggleAll()" aria-label="Select all shown" /></th>
-              <th>Table</th><th>Column</th><th>Type (SQL Server → PostgreSQL)</th><th>PII</th><th>Category</th><th>Protection</th><th>Options</th>
+              <th>Table</th><th>Column</th><th>Type (SQL Server → PostgreSQL)</th><th>PII</th><th>Source encrypted</th><th>Category</th><th>Protection</th><th>Options</th>
             </tr></thead>
             <tbody>
               @for (r of piiShown(); track r.key) {
@@ -123,6 +129,7 @@
                   <td>{{ r.table }}</td><td>{{ r.column }} @if (r.detected) { <small class="muted">auto</small> }</td>
                   <td>{{ r.source_type }} → {{ r.dest_type || '?' }}</td>
                   <td><input type="checkbox" [checked]="r.pii" (change)="piiChange([r.key], { pii: !r.pii })" [attr.aria-label]="'PII: ' + r.key" /></td>
+                  <td><input type="checkbox" [checked]="!!r.source_encrypted" (change)="piiChange([r.key], { source_encrypted: !r.source_encrypted })" [attr.aria-label]="'Source encrypted: ' + r.key" /></td>
                   <td>
                     <select [ngModel]="r.category" (ngModelChange)="piiChange([r.key], { category: $event })" [disabled]="!r.pii" [attr.aria-label]="'Category: ' + r.key">
                       <option value="">—</option>@for (c of p.categories; track c) { <option [value]="c">{{ c }}</option> }
@@ -133,6 +140,7 @@
                       @for (m of r.allowed; track m) { <option [value]="m">{{ methodLabel(m) }}</option> }
                       @if (!r.allowed.includes(r.method)) { <option [value]="r.method">{{ methodLabel(r.method) }} (does not fit)</option> }
                     </select>
+                    @if (r.source_encrypted && r.method === 'none') { <small class="bad" role="status">Choose how to protect the decrypted value</small> }
                   </td>
                   <td>
                     @if (r.method === 'mask' && r.mask) { <ng-container [ngTemplateOutlet]="maskFields" [ngTemplateOutletContext]="{ r: r, m: r.mask }" /> }
@@ -146,7 +154,7 @@
           <p class="muted">Hash and Encrypt need a text destination column (hash: 64 characters; encrypt: longer than the original). If a method is missing from a column's list, change that column's destination type to <code>text</code> first. Hash is keyed and one-way: the same value gives the same hash, so joins still work. Encrypt can be reversed with the key file.</p>
           @if (piiProblems().length) {
             <div class="warn">Fix before approving:
-              <ul>@for (x of piiProblems(); track x.method) { <li>{{ x.method === 'hash' ? 'Hashing' : 'Encryption' }} – {{ x.problem }}</li> }</ul>
+              <ul>@for (x of piiProblems(); track x.method) { <li>{{ piiTitle(x.method) }} – {{ x.problem }}</li> }</ul>
             </div>
           }
           <div class="row">
@@ -262,6 +270,7 @@
 
       @if (tab() === 'mapping') {
         <div class="row">
+          @if (!mapping()?.destination_schema_exists && !report()?.destination_schema_exists) {
           <label class="inline" title="Used for tables and columns this migration creates, i.e. when the destination has no tables yet. Existing destination names are never renamed.">
             Naming for new tables (columns keep the source spelling)
             <select [ngModel]="conn.naming || 'snake'" (ngModelChange)="setNaming($event)"
@@ -269,6 +278,7 @@
               @for (n of namings; track n.v) { <option [value]="n.v">{{ n.label }} ({{ n.eg }})</option> }
             </select>
           </label>
+          }
         </div>
         <div class="row">
           <button class="b primary" (click)="propose()" [disabled]="busy()">{{ mapping() ? 'Re-propose' : 'Propose mapping' }}</button>

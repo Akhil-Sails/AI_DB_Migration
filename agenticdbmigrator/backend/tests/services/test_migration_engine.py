@@ -1616,3 +1616,10 @@ async def test_migrate_table_terminates_when_seek_cursor_stalls(
     # Terminated (didn't hang / hit the timeout) after exactly 2 calls: first advances
     # last_pk from None to [2], second re-fetches the same row and detects the stall.
     assert call_count == 2
+
+
+def test_legacy_text_columns_are_cast_so_sql_server_can_sort_and_seek_on_them() -> None:
+    exprs = migration_engine._sort_exprs(["id", "Doc", "Pic"], ["int", "text", "image"])
+    assert exprs == ['"id"', 'CAST("Doc" AS nvarchar(max))', 'CAST("Pic" AS varbinary(max))']
+    where = migration_engine._seek_where(["id", "Doc"], null_safe=True, exprs=exprs[:2])
+    assert 'CAST("Doc" AS nvarchar(max)) > :l1' in where and '"Doc" >' not in where.replace('CAST("Doc"', "")

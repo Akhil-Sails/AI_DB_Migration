@@ -126,3 +126,63 @@ def test_tables_are_not_created_under_another_naming_than_the_mapping() -> None:
     cfg = PgConfig(host="h", database="d", naming="camel")
     with pytest.raises(ValueError, match="propose the mapping again"):
         ensure_generated_tables(m, src, cfg, run_ddl=lambda c, s: None, read=lambda c: [])
+
+
+def test_a_table_whose_copy_failed_is_not_validated_as_matching(monkeypatch) -> None:
+    from contextlib import nullcontext
+
+    from app.services.pg import validate_rows
+
+    monkeypatch.setattr(validate_rows, "create_engine", lambda url: type("E", (), {"connect": lambda s: nullcontext(), "dispose": lambda s: None})())
+    monkeypatch.setattr(validate_rows.psycopg, "connect", lambda *a, **k: nullcontext())
+    out = validate_rows.count_rows(_mapping(_table("A")), "x", PgConfig(host="h", database="d"), copy_failed={"A": "no FK source"})
+    assert out["A"]["status"] == "error" and "no FK source" in out["A"]["error"]
+
+
+A, B = "11111111-1111-1111-1111-111111111111", "22222222-2222-2222-2222-222222222222"
+
+
+@pytest.fixture
+def two_migrations():
+    from contextlib import contextmanager
+
+    from app.services import project_config
+
+    @contextmanager
+    def as_migration(pid):
+        token = project_config._scope_id.set(pid)
+        try:
+            yield
+        finally:
+            project_config._scope_id.reset(token)
+
+    return as_migration
+
+
+def test_two_migrations_keep_their_own_mapping_progress_and_pii(two_migrations) -> None:
+    from app.services.pg import pii
+
+    cfg = PgConfig(host="h", database="d")
+    with two_migrations(A):
+        mapping_store.mark("proposed", cfg.key)
+        mapping_store.save_mapping(_mapping(_table("OnlyA")))
+        pii._save({"choice": "a"})
+    with two_migrations(B):
+        assert mapping_store.load_mapping() is None and mapping_store.milestones() == {} and pii._load() == {}
+        mapping_store.mark("proposed", cfg.key)
+        mapping_store.save_mapping(_mapping(_table("OnlyB")))
+    with two_migrations(A):
+        assert [t.source for t in mapping_store.load_mapping().tables] == ["OnlyA"] and pii._load() == {"choice": "a"}
+    with two_migrations(B):
+        assert [t.source for t in mapping_store.load_mapping().tables] == ["OnlyB"]
+    assert mapping_store.load_mapping() is None  # a request naming no migration does not see either
+
+
+def test_two_migrations_can_copy_at_the_same_time(two_migrations) -> None:
+    from app.api.routes import pg_migration as r
+
+    with two_migrations(A):
+        r._copy_state.update(running=True, tables={"A1": {"status": "running"}})
+    with two_migrations(B):
+        assert r._copy_state["running"] is False and r._copy_state["tables"] == {}  # B is not blocked by A's copy
+    assert r._copy_state.running_for(A) and not r._copy_state.running_for(B)

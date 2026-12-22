@@ -13,6 +13,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
 from contextlib import contextmanager
 from contextvars import ContextVar
 from pathlib import Path
@@ -54,8 +55,18 @@ def save(project_id: str, data: dict) -> None:
 def delete(project_id: str) -> None:
     try:
         _path(project_id).unlink(missing_ok=True)
+        shutil.rmtree(_DIR / project_id, ignore_errors=True)  # its working files (see state_file)
     except ValueError:
         pass
+
+
+def state_file(base: Path) -> Path:
+    """Where a working file lives: `base` (global) outside a migration, else that migration's own folder.
+
+    This is what lets two migrations keep their own mapping, progress and PII choices side by side.
+    """
+    pid = _scope_id.get()
+    return base if pid is None else _DIR / pid / base.name
 
 
 def activate(project_id: str | None) -> None:

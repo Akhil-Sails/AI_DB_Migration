@@ -1032,7 +1032,15 @@ def _coerce_row(row: dict[str, Any]) -> dict[str, Any]:
     return {k: _coerce_value(v) for k, v in row.items()}
 
 
-def _seek_where(pk_columns: list[str], null_safe: bool) -> str:
+# SQL Server cannot compare or sort these legacy types (error 306): cast them for ORDER BY / seek only.
+_UNSORTABLE_CAST = {"text": "nvarchar(max)", "ntext": "nvarchar(max)", "xml": "nvarchar(max)", "image": "varbinary(max)"}
+
+
+def _sort_exprs(pk_columns: list[str], types: list[str]) -> list[str]:
+    return [f'CAST("{c}" AS {_UNSORTABLE_CAST[t]})' if t in _UNSORTABLE_CAST else f'"{c}"' for c, t in zip(pk_columns, types)]
+
+
+def _seek_where(pk_columns: list[str], null_safe: bool, exprs: list[str] | None = None) -> str:
     """Build a composite seek predicate: row-value `(pk0,pk1,...) > (l0,l1,...)` expanded into
     the lexicographic OR-form SQL Server understands:
         (pk0 > :l0) OR (pk0 = :l0 AND pk1 > :l1) OR ...
@@ -1053,17 +1061,20 @@ def _seek_where(pk_columns: list[str], null_safe: bool) -> str:
     39,652ms (NULL-safe), a Clustered Index Scan instead of a Seek, because the optimizer can't
     prove the `col IS NOT NULL` branch is always true from parameterized query text alone.
     """
+    def _c(i: int) -> str:
+        return exprs[i] if exprs else f'"{pk_columns[i]}"'
+
     def _gt_plain(i: int) -> str:
-        return f'"{pk_columns[i]}" > :l{i}'
+        return f'{_c(i)} > :l{i}'
 
     def _eq_plain(i: int) -> str:
-        return f'"{pk_columns[i]}" = :l{i}'
+        return f'{_c(i)} = :l{i}'
 
     def _gt_null_safe(i: int) -> str:
-        return f'("{pk_columns[i]}" > :l{i} OR (:l{i} IS NULL AND "{pk_columns[i]}" IS NOT NULL))'
+        return f'({_c(i)} > :l{i} OR (:l{i} IS NULL AND {_c(i)} IS NOT NULL))'
 
     def _eq_null_safe(i: int) -> str:
-        return f'("{pk_columns[i]}" = :l{i} OR ("{pk_columns[i]}" IS NULL AND :l{i} IS NULL))'
+        return f'({_c(i)} = :l{i} OR ({_c(i)} IS NULL AND :l{i} IS NULL))'
 
     gt, eq = (_gt_null_safe, _eq_null_safe) if null_safe else (_gt_plain, _eq_plain)
     clauses = []
@@ -1134,15 +1145,16 @@ def _fetch_batch_sync(
     is None for an unsharded table or a shard's open-ended top range.
     """
     pk_columns = _plan_pk_columns(plan)
-    order_by = ", ".join(f'"{c}"' for c in pk_columns)
     is_mssql = engine.dialect.name == "mssql"
+    exprs = _sort_exprs(pk_columns, _pk_column_types(plan, tables_by_name)) if is_mssql else [f'"{c}"' for c in pk_columns]
+    order_by = ", ".join(exprs)
     cols = _select_clause(plan.table_name, tables_by_name, is_mssql)
     tbl = _sql_table(plan.table_name)
     with engine.connect() as conn:
         where_clauses: list[str] = []
         params: dict[str, Any] = {"limit": batch_size}
         if last_pk is not None:
-            where_clauses.append(_seek_where(pk_columns, null_safe=not plan.has_real_pk))
+            where_clauses.append(_seek_where(pk_columns, null_safe=not plan.has_real_pk, exprs=exprs))
             params.update({f"l{i}": v for i, v in enumerate(last_pk)})
         elif lower_bound is not None:
             where_clauses.append(f'"{pk_columns[0]}" >= :shard_lower')

@@ -235,46 +235,27 @@ export class SettingsComponent {
       });
   }
 
-  onSqlBlur(): void {
-    if (this.sqlForm.invalid) return;
-    this.settingsSvc.saveSqlServer(this.sqlForm.getRawValue())
-      .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe({ next: () => this._markSaved('sqlserver') });
-    // NOTE: test state is no longer reset here — valueChanges handles that.
-  }
+  // The three connection forms are not saved on blur or on Test: what is typed here belongs to the migration that
+  // is being created (see confirmAndStart), so the global defaults are never overwritten from this page.
+  onSqlBlur(): void { /* valueChanges resets the test state */ }
 
   onEsBlur(): void {
-    if (this.esForm.invalid) return;
-    this.settingsSvc.saveElasticsearch(this.esForm.getRawValue())
-      .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe({ next: () => this._markSaved('elasticsearch') });
     this.esTestState.set('idle');
   }
 
   setDestination(value: string): void { this.destSvc.set(value); }
 
   onPgBlur(): void {
-    if (this.pgForm.invalid) return;
-    this.settingsSvc.savePgConfig(this.pgForm.getRawValue())
-      .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe({ next: () => this._markSaved('postgresql') });
     this.pgTestState.set('idle');
   }
 
   testPgConnection(): void {
     if (this.pgForm.invalid) return;
     this.pgTestState.set('testing');
-    this.settingsSvc.savePgConfig(this.pgForm.getRawValue())
-      .pipe(switchMap(() => this.settingsSvc.testPgConnection()), takeUntilDestroyed(this.destroyRef))
+    this.settingsSvc.testDraft('postgresql', this._pgSettings())
+      .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
-        next: (r) => {
-          const missing = (r.missing_extensions ?? []).join(', ');
-          this.pgTestState.set(r.success && r.version_ok ? 'success' : 'error');
-          this.pgTestMsg.set(
-            !r.success ? (r.error ?? 'Connection failed')
-              : `PostgreSQL ${r.version}` + (r.version_ok ? '' : ' — 18.x required') + (missing ? ` — missing extensions: ${missing}` : ' — extensions OK'),
-          );
-        },
+        next: (r) => { this.pgTestState.set(r.success ? 'success' : 'error'); this.pgTestMsg.set(r.message); },
         error: () => { this.pgTestState.set('error'); this.pgTestMsg.set('Connection failed'); },
       });
   }
@@ -295,11 +276,8 @@ export class SettingsComponent {
   testSqlConnection(): void {
     if (this.sqlForm.invalid) return;
     this.sqlTestState.set('testing');
-    this.settingsSvc.saveSqlServer(this.sqlForm.getRawValue())
-      .pipe(
-        switchMap(() => this.settingsSvc.testConnection('sqlserver')),
-        takeUntilDestroyed(this.destroyRef),
-      )
+    this.settingsSvc.testDraft('sqlserver', this.sqlForm.getRawValue())
+      .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (r) => {
           this.sqlTestState.set(r.success ? 'success' : 'error');
@@ -316,15 +294,29 @@ export class SettingsComponent {
   testEsConnection(): void {
     if (this.esForm.invalid) return;
     this.esTestState.set('testing');
-    this.settingsSvc.saveElasticsearch(this.esForm.getRawValue())
-      .pipe(
-        switchMap(() => this.settingsSvc.testConnection('elasticsearch')),
-        takeUntilDestroyed(this.destroyRef),
-      )
+    this.settingsSvc.testDraft('elasticsearch', this._esSettings())
+      .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (r) => { this.esTestState.set(r.success ? 'success' : 'error'); this.esTestMsg.set(r.message); },
         error: ()  => { this.esTestState.set('error'); this.esTestMsg.set('Connection failed'); },
       });
+  }
+
+  private _esSettings() {
+    const e = this.esForm.getRawValue();
+    return { host: e.host, port: e.port, index_prefix: e.indexPrefix, username: e.username, password: e.password };
+  }
+
+  private _pgSettings() {
+    const p = this.pgForm.getRawValue();
+    return { host: p.host, port: p.port, database: p.database, schema_name: p.schemaName, username: p.username, password: p.password };
+  }
+
+  /** The source and destination this migration is created with, secrets included (kept by the migration only). */
+  private _connections() {
+    return this.destination() === 'postgresql'
+      ? { sqlserver: this.sqlForm.getRawValue(), pg: this._pgSettings() }
+      : { sqlserver: this.sqlForm.getRawValue(), elasticsearch: this._esSettings() };
   }
 
   /** Everything required before a migration may be created: a name, a tested source, a filled-in destination. */
@@ -374,6 +366,7 @@ export class SettingsComponent {
           source_engine: 'SQL Server',
           target_engine: this.destSvc.label(),
           config: this._snapshot(),
+          settings: this._connections(),
         }).pipe(tap((p) => (this.createdId = p.id)));
     project$
       .pipe(switchMap((p) => this.settingsSvc.startAnalysis(p.id, this.destSvc.label())), takeUntilDestroyed(this.destroyRef))

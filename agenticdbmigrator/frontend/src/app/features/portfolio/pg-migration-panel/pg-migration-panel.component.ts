@@ -20,7 +20,7 @@ interface MappingView {
 }
 interface DestTable { name: string; columns: { name: string }[]; }
 interface PiiMask { keep_first: number; keep_last: number; char: string; keep_separators: boolean; keep_domain: boolean; }
-type PiiKeyed = 'hash' | 'encrypt';
+type PiiKeyed = 'hash' | 'encrypt' | 'source';
 interface KeyedSettings {
   algorithm: string; key_source: string; env?: string; file?: string; vault_url?: string; secret_name?: string;
   nonce?: string; per_column?: boolean; key_set: boolean; fingerprint: string | null; problem: string | null;
@@ -28,16 +28,17 @@ interface KeyedSettings {
 type KeyedDraft = KeyedSettings & { key: string }; // key is write-only: never filled from the server
 interface PiiOptions {
   hash_algorithms: Record<string, string>; encrypt_algorithms: Record<string, string>; key_sources: Record<string, string>;
+  source?: { algorithms?: Record<string, string>; key_sources?: Record<string, string> };
   nonce_modes: Record<string, string>; mask_presets: Record<string, { label: string; mask: PiiMask }>; mask_limits: Record<string, number>;
 }
 interface PiiRow {
   key: string; table: string; column: string; dest_table: string; dest_column: string; source_type: string; dest_type: string;
-  detected: boolean; pii: boolean; category: string; method: string; allowed: string[]; mask: PiiMask;
+  detected: boolean; pii: boolean; category: string; method: string; allowed: string[]; mask: PiiMask; source_encrypted?: boolean;
 }
 interface PiiView {
   rows: PiiRow[]; summary: Record<string, number>; approved: boolean; mapping_approved: boolean;
   methods: Record<string, string>; categories: string[];
-  settings: Record<PiiKeyed, KeyedSettings>; options: PiiOptions; key_problems: { method: PiiKeyed; problem: string }[];
+  settings: Partial<Record<PiiKeyed, KeyedSettings>>; options: PiiOptions; key_problems: { method: PiiKeyed; problem: string }[];
 }
 
 @Component({
@@ -89,11 +90,21 @@ export class PgMigrationPanelComponent implements OnInit, OnDestroy {
     // The pipeline stage says which step the person is on: open the panel at that step.
     effect(() => {
       const tabForStage: Record<string, 'connection' | 'compare' | 'mapping' | 'pii' | 'load' | 'validate'> = { CONNECT: 'connection', COMPARE: 'compare', MAP: 'mapping', REVIEW: 'mapping', APPROVE: 'mapping', MIGRATE: 'load', VALIDATE: 'validate', COMPLETE: 'validate' };
+      const stage = this.stage();
+      untracked(() => this.reloadStale(stage));
       if (this.stage() === 'APPROVE') untracked(() => this.loadPii(true));
       const t = tabForStage[this.stage()];
       // Stay on the comparison report the person just ran instead of jumping to Mapping.
       if (t && !(t === 'mapping' && untracked(() => this.tab()) === 'compare' && untracked(() => this.report()))) { this.tab.set(t); this.open.set(true); if (t === 'load') this.pollCopy(); if (t === 'validate') this.pollValidate(); }
     });
+  }
+
+  /** The panel is built before a new migration's connection is saved: load what it is still missing when the stage moves. */
+  private reloadStale(stage: string) {
+    if (!this.conn.host) this.http.get<any>(`${this.api}/connection`).subscribe({ next: (r) => { if (r.data) this.conn = { ...this.conn, ...r.data, password: '' }; } });
+    if (!this.mapping() && ['REVIEW', 'APPROVE', 'MIGRATE', 'VALIDATE', 'COMPLETE'].includes(stage)) {
+      this.http.get<any>(`${this.api}/mapping`).subscribe({ next: (r) => this.mapping.set(r.data) });
+    }
   }
 
   ngOnInit() {
@@ -168,7 +179,7 @@ export class PgMigrationPanelComponent implements OnInit, OnDestroy {
   piiMatching(): PiiRow[] {
     const q = this.piiQuery.trim().toLowerCase();
     return (this.pii()?.rows ?? []).filter((r) =>
-      (this.piiScope === 'all' || (this.piiScope === 'pii' ? r.pii : this.piiScope === 'detected' ? r.detected : r.pii && r.method === 'none'))
+      (this.piiScope === 'all' || (this.piiScope === 'pii' ? r.pii || !!r.source_encrypted : this.piiScope === 'detected' ? r.detected : (r.pii || !!r.source_encrypted) && r.method === 'none'))
       && (!this.piiCat || r.category === this.piiCat) && (!this.piiMethod || r.method === this.piiMethod)
       && (!q || r.key.toLowerCase().includes(q)));
   }
@@ -182,13 +193,14 @@ export class PgMigrationPanelComponent implements OnInit, OnDestroy {
     const sel = (this.pii()?.rows ?? []).filter((r) => this.piiSel().has(r.key));
     return sel.length ? sel.map((r) => r.allowed).reduce((a, b) => a.filter((m) => b.includes(m))) : [];
   }
-  piiChange(keys: string[], body: { pii?: boolean; category?: string; method?: string; mask?: PiiMask }) {
+  piiChange(keys: string[], body: { pii?: boolean; category?: string; method?: string; mask?: PiiMask; source_encrypted?: boolean }) {
     this.run(this.http.patch<any>(`${this.api}/pii`, { keys, ...body }), (r) => {
       const upd = new Map<string, PiiRow>(r.data.rows.map((x: PiiRow) => [x.key, x]));
       this.pii.update((p) => p && { ...p, rows: p.rows.map((x) => upd.get(x.key) ?? x), summary: r.data.summary, approved: r.data.approved, key_problems: r.data.key_problems ?? p.key_problems });
+      if (body.source_encrypted !== undefined) this.loadPii(); // `allowed` (method list), settings and key problems depend on it
     });
   }
-  piiBulk(body: { pii?: boolean; method?: string; mask?: PiiMask }) {
+  piiBulk(body: { pii?: boolean; method?: string; mask?: PiiMask; source_encrypted?: boolean }) {
     const keys = [...this.piiSel()];
     if (keys.length) this.piiChange(keys, body);
   }
@@ -210,19 +222,32 @@ export class PgMigrationPanelComponent implements OnInit, OnDestroy {
 
   // ── protection settings (keyed methods) and mask rules ──
   draft = {} as Record<PiiKeyed, KeyedDraft>;
-  private piiDraftFrom(s?: Record<PiiKeyed, KeyedSettings>) { if (s) this.draft = { hash: { ...s.hash, key: '' }, encrypt: { ...s.encrypt, key: '' } }; }
+  private piiDraftFrom(s?: Partial<Record<PiiKeyed, KeyedSettings>>) {
+    if (s) this.draft = Object.fromEntries((Object.keys(s) as PiiKeyed[]).map((m) => [m, { ...s[m]!, key: '' }])) as Record<PiiKeyed, KeyedDraft>;
+  }
   /** Keyed methods that at least one PII column uses: only these get a settings card. */
   piiKeyed = computed<PiiKeyed[]>(() => {
     const p = this.pii();
-    return p?.settings ? (['hash', 'encrypt'] as PiiKeyed[]).filter((m) => p.rows.some((r) => r.pii && r.method === m)) : [];
+    const flagged = !!p?.rows.some((r) => r.source_encrypted);  // source-encrypted columns: show both ends' keys together
+    return p?.settings ? (['hash', 'encrypt', 'source'] as PiiKeyed[]).filter((m) =>
+      m === 'source' ? !!p.settings.source && flagged : flagged || p.rows.some((r) => r.pii && r.method === m)) : [];
   });
   piiProblems = computed(() => this.piiKeyed().length ? (this.pii()?.key_problems ?? []).filter((x) => this.piiKeyed().includes(x.method)) : []);
-  piiAlgos(m: PiiKeyed): Record<string, string> { const o = this.pii()?.options; return (m === 'hash' ? o?.hash_algorithms : o?.encrypt_algorithms) ?? {}; }
+  piiAlgos(m: PiiKeyed): Record<string, string> {
+    const o = this.pii()?.options;
+    return (m === 'hash' ? o?.hash_algorithms : m === 'source' ? (o?.source?.algorithms ?? o?.encrypt_algorithms) : o?.encrypt_algorithms) ?? {};
+  }
+  /** The source key is only ever read, so 'generated' is never offered for it. */
+  piiKeySources(m: PiiKeyed): Record<string, string> {
+    const o = this.pii()?.options;
+    return m === 'source' ? (o?.source?.key_sources ?? Object.fromEntries(Object.entries(o?.key_sources ?? {}).filter(([k]) => k !== 'generated'))) : (o?.key_sources ?? {});
+  }
+  piiTitle(m: PiiKeyed) { return m === 'hash' ? 'Hashing settings (destination key)' : m === 'source' ? 'Source decryption key' : 'Encryption settings (destination key)'; }
   piiAlgoLabel(m: string): string { const a = this.pii()?.settings?.[m as PiiKeyed]?.algorithm; return a ? (this.piiAlgos(m as PiiKeyed)[a] ?? a) : ''; }
   /** Required fields of the chosen key source are filled (an empty key is fine when one is already stored). */
-  piiDraftOk(d: KeyedDraft): boolean {
+  piiDraftOk(d: KeyedDraft, m?: PiiKeyed): boolean {
     switch (d.key_source) {
-      case 'entered': return d.key ? d.key.length >= 12 : d.key_set;
+      case 'entered': return d.key ? d.key.trim().length >= (m === 'source' ? 43 : 12) : d.key_set;
       case 'env': return !!d.env?.trim();
       case 'file': return !!d.file?.trim();
       case 'azure-keyvault': return !!d.vault_url?.trim() && !!d.secret_name?.trim();

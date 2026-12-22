@@ -24,7 +24,7 @@ _STAGE_TYPE = {
 }
 
 
-_INDEX_REASONING = re.compile(r"Index '([^']+)' is rooted on ([\w.]+?)\.?$")
+_INDEX_REASONING = re.compile(r"Index '([^']+)' is rooted on ([\w.]*\w)")  # reasoning may go on after the table name
 
 
 def _props(content: dict | None) -> dict:
