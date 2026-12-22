@@ -75,3 +75,58 @@ Keep the current design: discover by name, review in a table, one method per col
 - PostgreSQL Anonymizer: https://postgresql-anonymizer.readthedocs.io/en/stable/configure/
 - EDPB pseudonymisation guidelines 01/2025: https://www.edpb.europa.eu/public-consultations/guidelines-012025-on-pseudonymisation_fi
 - PCI SSC FAQs on rendering PAN unreadable: https://www.pcisecuritystandards.org/faqs/1222/
+
+## Implementation status 2026-12-22
+
+*Added 2026-12-22. Checked against the code (`backend/app/services/pg/pii.py`, `copy_rows.py`, `routes/pg_migration.py`, the PostgreSQL panel). Sections 1 to 6 above are left as written; where this status differs from them, this status is the current one.*
+
+### Opportunities (section 5)
+
+| # | Recommendation | Status | What exists, what is missing |
+|---|---|---|---|
+| 1 | Value-based detection, run locally | **Not built** | Detection is still by column name only (`pii.detect`, stated in the module docstring). No value sampling, no card checksum, no SSN or email shape matching. PII in generic columns ("notes", "value") is still missed. |
+| 2 | Key columns guard (primary and foreign keys) | **Not built** | No check for key columns in `allowed()` or at approval. The person can still hash or mask a key column and break uniqueness or references. |
+| 3 | Date shifting | **Not built** | Only generalize (date to 1 January of the same year) and redact exist for dates. |
+| 4 | Audit record of the approval (who, when, plan signature) | **Partly built** | At approval `pii_manifest.json` records the UTC time, every protected column with method and mask rule, and each key's source reference and 8-hex fingerprint (`GET /api/pg/pii/manifest`). Missing: who approved, the plan signature in the record, and a view in the UI or run logs. |
+| 5 | External key store and key rotation | **Partly built** | Key sources are now Azure Key Vault (optional `keyvault` extra, `DefaultAzureCredential`, 30 s cache), environment variable, secret file, typed key (write-only) and a generated local key file. The Key Vault path has not been tested against a real vault. Not built: key rotation or re-keying of data already loaded; a changed key only undoes the approval. |
+| 6 | Per-migration PII plans | **Built (by a parallel change)** | The plan (`pg_pii.json`) and the manifest are kept in each migration's own folder (`project_config.state_file`). Still global: the generated key `pii.key` and the typed keys `pii.keys.json`, so a second migration can inherit or delete a typed key. |
+| 7 | Format-preserving options | **Not built** | Mask can keep separators (for example `***-**-6789`) and the first or last characters, which keeps the shape of a masked value. There is no format-preserving encryption; encrypted values are longer text. |
+| 8 | Policy presets (PCI, GDPR, HIPAA) | **Not built** | There are mask presets (last 4, first and last 2, email, formatted, hide everything) and per-category limits on how many characters a mask may show (credential 0, national_id 4, sensitive 4, birth_date 4, payment 10), but no preset that selects methods per category for a regulation. |
+
+### Recommendation (section 6)
+
+| Part of the recommendation | Status |
+|---|---|
+| Discover by name, review in a table, one method per column constrained by type, mandatory approval | **Built.** Approval is enforced on the server for the copy route, the pipeline's Migrate stage and the PostgreSQL branch of migration start. |
+| Add value-based local detection first | **Not built** |
+| Then the key-column guard | **Not built** |
+| Then an approval audit record | **Partly built** (see 4 above) |
+| Do not claim anonymization | **Followed.** The documents and UI describe hash, encrypt and mask as pseudonymisation; hashed values cannot be reversed. |
+
+### Comparison table (section 4) as of today
+
+| Capability | Status now |
+|---|---|
+| Review and correction in a filterable table | Built, now with search, scope, category and method filters, bulk actions and a limit of 200 rows drawn at a time |
+| Method per column, limited by destination type | Built. Hash is now keyed by default (HMAC-SHA-256, also HMAC-SHA-512, or SHA-256 or SHA-512 with the key as salt); encrypt is Fernet or AES-256-GCM (random or deterministic nonce); mask has per-column rules with a live example |
+| Mandatory approval before load | Built; the approval also covers each keyed method's algorithm, key source and key fingerprint, and undoes itself on any change |
+| Validation | Unchanged: count-based, so protected columns cause no false mismatches |
+| Audit trail | Partly built (manifest, no "who") |
+| Key management | Partly built (sources listed in item 5; no rotation) |
+| **Not in the research, now built:** source-side decryption | A column already encrypted in SQL Server with this tool's Fernet or AES-256-GCM layout can be flagged, decrypted with a separate source key and then protected with the chosen method. Not supported: SQL Server Always Encrypted, `ENCRYPTBYKEY`, external decrypt APIs. |
+
+### Best practices (section 3)
+
+| Practice | Status |
+|---|---|
+| 1 Discover, decide per column, a person corrects | Built |
+| 2 Method must fit the destination type | Built (`allowed()`) |
+| 3 Keyed, consistent hashing for identifiers | Built (HMAC default; deterministic option for encryption); salted SHA-256 and SHA-512 are also offered |
+| 4 Care with primary and foreign key columns | **Not built** (opportunity 2) |
+| 5 Validate masked data by counts | Built (validation is count-based) |
+| 6 Keep keys out of source control, plan custody | Partly built: key files are git-ignored and keys are never in responses, logs, the plan or the manifest; custody, backup and rotation are the person's job |
+| 7 Record what was protected and when | Partly built (manifest) |
+
+### Still open from this research
+
+Value-based detection, key-column guard, date shifting, approval record with who, key rotation, per-migration typed keys, format-preserving options, regulation presets, tokenization (not planned), real-vault test of the Key Vault path.

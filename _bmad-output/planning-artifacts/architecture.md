@@ -1260,3 +1260,123 @@ real signal).
 - **Deterministic & LLM-free validation** — the one new cross-pipeline input (HIGH implied FKs) is structural metadata already produced upstream; no raw SQL or PII reaches any model.
 - **One review stop** — no new LangGraph node, interrupt, or gate; JOIN_VALIDATION stays a post-step inside `run_code_insight()`.
 - **Gate semantics unchanged** — only unresolved actionable criticals block "Continue →".
+
+---
+
+## PostgreSQL PII Protection Flow
+
+**Date added:** 2026-12-22
+**Status:** Implemented — `backend/app/services/pg/pii.py`, `copy_rows.py`, `ddl.py`, `create_tables.py`, `backend/app/api/routes/pg_migration.py`, `routes/migration.py`, `services/pipeline_stage.py`; frontend `features/portfolio/pg-migration-panel/`
+**Requirements:** FR-9.1–FR-9.19, NFR-7–NFR-9 (PRD addendum A-8)
+**Scope of change:** adds a mandatory review-and-approve step between the approved PostgreSQL mapping and the row copy, and applies the chosen protection to each value while it is copied. Nothing in the LLM, mapping or validation pipelines changes.
+
+### Components
+
+| Component | File | Responsibility |
+|---|---|---|
+| PII service | `app/services/pg/pii.py` | Detects PII by column name; decides which methods fit (`allowed`); stores classifications; resolves keys; computes the approval signature; writes the manifest; builds the per-value protect functions |
+| Copy engine | `app/services/pg/copy_rows.py` | Reads source rows, calls the protect function per value inside the COPY loop; skips the type fixer for source-encrypted columns |
+| DDL / create tables | `app/services/pg/ddl.py`, `create_tables.py` | Creates hashed/encrypted (and decrypt-then-mask) columns of generated tables as `text` (`pii.text_columns`); column names keep the source spelling, only table names follow the naming option |
+| Routes | `app/api/routes/pg_migration.py` | `GET/PATCH /api/pg/pii`, `PUT /api/pg/pii/settings`, `GET /api/pg/pii/manifest`, `POST /api/pg/pii/approve`; the gate on `POST /api/pg/copy` and `copy_and_wait` (used by the pipeline's Migrate stage) |
+| Pipeline entry | `app/api/routes/migration.py`, `services/pipeline_stage.py` | The PostgreSQL branch of `POST /api/migration/start` answers 409 when PII is not approved; the stage stays at APPROVE until it is |
+| Error handler | `app/main.py` | Replaces FastAPI's 422 body so a submitted password or key is not echoed back |
+| Frontend panel | `pg-migration-panel.component.{ts,html}` | Tab "4 · PII protection": table, bulk bar, mask options, key cards, approve button (see UX EXPERIENCE.md) |
+
+### Data and files
+
+All under `.agenticdbmigrator/` and git-ignored (`.gitignore` lines for `pg_pii.json`, `pii.key`, `pii.keys.json`, `pii_manifest.json`).
+
+| File | Stores | Never stores | Scope |
+|---|---|---|---|
+| `pg_pii.json` | Per-column decisions (PII flag, category, method, mask rule, source-encrypted flag), per-method settings (algorithm, key source, key **reference**), and the approval signature | Any key or row value | Per migration (`project_config.state_file`) |
+| `pii_manifest.json` | Audit record written at approval: UTC time, protected columns (source, destination, category, method, mask, source-encrypted), each key's source reference and 8-hex fingerprint | Any key or row value | Per migration |
+| `pii.key` | The generated local key (only when a method uses the "generated" key source) | — (it is a key; owner-only permission where the OS honours it) | Global |
+| `pii.keys.json` | Keys the person typed in (write-only) | — (they are keys; never returned by any endpoint) | Global (open item: should be per migration) |
+
+### Key-resolution path
+
+```
+settings(method)            method ∈ hash | encrypt | source   (pg_pii.json: algorithm + key_source + reference)
+   │
+   ├─ key_source = generated        → pii.key (created at approval / first use)      [not allowed for "source"]
+   ├─ key_source = entered          → pii.keys.json[method]
+   ├─ key_source = env              → os.environ[<name>]
+   ├─ key_source = file             → text file at <path>
+   └─ key_source = azure-keyvault   → SecretClient(DefaultAzureCredential), 30 s cache   [optional `keyvault` extra]
+   │
+   ▼
+_derive(raw, method)        base64 32-byte key → used as is
+                            else passphrase ≥ 12 chars → scrypt (salted per method)     [rejected for "source"]
+   │
+   ▼
+32 key bytes → _hasher (HMAC key = SHA-256("pii-hash:" + key), so hash and encrypt never share key bytes)
+             → _encryptor (Fernet or AES-256-GCM)      → _decryptor (source key, same two layouts)
+```
+
+Every failure surfaces as a `ValueError` whose message has no key, value or path (vault errors keep only the exception type). `status(method)` returns the settings plus `key_set`, `fingerprint` and `problem`; that is all the API ever shows.
+
+### Order of operations at copy time
+
+```
+ approve (POST /api/pg/pii/approve) ── signature stored, manifest written
+        │
+ copy: pii.protectors(m)  ── raises unless is_approved(m)  (defence in depth, after the route gate)
+        │
+ per row, per column (copy_rows.py _copy_table):
+   1. read the source value          (clean(v); stream_results, in batches)
+   2. type fixer                     → SKIPPED for source-encrypted columns (it would cut the ciphertext)
+   3. value is NULL?                 → stays NULL: decrypt and protect are not called
+   4. source-encrypted?              → decrypt with the source key   (redact skips this step)
+   5. protect                        → mask | hash | encrypt | generalize | redact, with the destination key settings
+   6. still NULL, destination NOT NULL → stand-in value, reported in the copy alerts
+   7. COPY ... FROM STDIN            → only the protected value is written
+```
+
+Plaintext of a source-encrypted column exists only in process memory between steps 4 and 5; it is never written to disk, a log, or an error message.
+
+### Approval gate
+
+| Check | Where | Result when it fails |
+|---|---|---|
+| Mapping approved | `POST /api/pg/pii/approve` | 409 "Approve the mapping first" |
+| Every PII row's method fits its destination column; masks within category limits | `pii.problems` | 409 with the blocking columns |
+| Every keyed method in use has a readable key (source key only if a flagged column does not use Redact) | `pii.key_problems` | 409 with `key_problems` |
+| No PII column kept as is, unless `accept_unprotected` | `pii.summary` | 409 with `unprotected` count; the UI asks for confirmation |
+| A source-encrypted column is never Keep as is or Generalize | `allowed()` + `problems` (evaluated before `accept_unprotected`) | 409; cannot be overridden |
+| `is_approved(m)` before any copy | `POST /api/pg/copy`, `copy_and_wait`, `POST /api/migration/start` (PostgreSQL branch), `protectors()` | 409 / `RuntimeError` |
+
+The approval token is a 12-character hash of: every mapped column's PII flag, method, mask (when masking) and source-encrypted marker, plus `status()` (algorithm, key source, reference, fingerprint, problem) of every keyed method in use. Changing any of them, or the mapping, invalidates it.
+
+### Trust boundaries — where secrets may and may not flow
+
+| Boundary | May carry | Must not carry |
+|---|---|---|
+| Browser → backend | A typed key, once, in the body of `PUT /api/pg/pii/settings` (`SecretStr`); the input is cleared after the call | Keys in URLs or query strings |
+| Backend → browser | Key set / not set, fingerprint, problem text, reference fields (env name, file path, vault URL, secret name) | Any key, passphrase or derived bytes; validation errors that echo input (`main.py` removes `input` and `ctx`) |
+| Backend → disk | `pii.key`, `pii.keys.json` (keys, git-ignored); references and fingerprints in the plan and manifest | A key in the plan, the manifest, logs or error text |
+| Backend → logs / error bodies | Column names (`source decrypt failed for column <table.column>`), exception types | Values, keys, file contents, a path that may hold a pasted key |
+| Backend → Azure Key Vault | Vault URL and secret name; the signed-in identity authenticates | Anything from the rows |
+| SQL Server → backend → PostgreSQL | Row values, in memory only, during the copy | Row values in any other sink (disk, log, LLM) |
+| **Backend → LLM** | **Schema metadata only** (table and column names, types, keys) for mapping suggestions (`mapping_llm.py`) | **Row data, plaintext or ciphertext of any column, keys.** `pii.py` does not import any LLM client. Residual: PII-looking column *names* are still schema metadata and are sent; stripping them is an open option (see `investigations/llm-data-exposure-investigation.md`), as is scrubbing error text before it reaches an LLM |
+
+### Decision log
+
+| # | Decision | Why |
+|---|---|---|
+| 1 | The source key can never use the "generated" key source (`SOURCE_KEY_SOURCES` omits it; `_resolve` refuses it) | It must be the key that already encrypted the data in the source. A key we create would decrypt nothing and every value would fail. |
+| 2 | A source-encrypted column cannot stay "none" (or "generalize"), even with `accept_unprotected` | "None" would copy opaque ciphertext as if it were data, or, if decrypted, land plaintext unprotected. The choice is "how to protect the decrypted value", so the method list for these columns starts at Hash, Encrypt, Mask, Redact. |
+| 3 | Only base64 32-byte keys are accepted for the source key; passphrases are rejected | A passphrase goes through scrypt, which produces a *different* key from the one that encrypted the data, so every decrypt would fail with no clear cause. For the destination keys a passphrase is fine, because nothing existed before. |
+| 4 | A binary value that reaches Hash is hashed as its raw bytes; Encrypt and Mask on bytes raise an error | Before, `str(b"…")` was hashed, which is Python's text form (`b'…'`) and cannot be reproduced by any other tool. Raw bytes can be re-verified independently. This changes hashes of binary columns compared with earlier runs. |
+| 5 | The type fixer is skipped for source-encrypted columns | The fixer shortens text to the destination length; cut ciphertext cannot be decrypted. |
+| 6 | The approval signature includes each keyed method's key fingerprint and the source-encrypted flag | A person who approved with key A must approve again when the key changes; a changed key would otherwise silently change what lands in PostgreSQL. |
+| 7 | Hash/encrypt columns of generated tables are created as `text` | Digest and ciphertext are longer than most source types (a Fernet token is longer than its plaintext by a fixed overhead plus base64 expansion); `allowed()` offers a method for an existing destination column only when the output fits. |
+| 8 | Detection is by column name only; a person reviews and approves | Keeps row data off the LLM path and out of the detector. Known gap: PII in generic columns is missed. Value-based local detection is the recommended next step. |
+| 9 | Approval is mandatory even when no column is PII | The step cannot be skipped; "nothing needs protecting" is itself a recorded decision. |
+| 10 | Table naming applies to new tables only; column names keep the source spelling | Existing destination names are never renamed, and column spelling is what applications and the PII keys (`table.column`) refer to. |
+
+### Known limits and open items
+
+- Hash and encrypt are pseudonymisation, not anonymisation; hashed values cannot be reversed.
+- Azure Key Vault retrieval is implemented but untested against a real vault.
+- `pii.keys.json` is global while the plan and manifest are per migration (a second migration can inherit or delete a typed source key).
+- The approval record shows when, not who.

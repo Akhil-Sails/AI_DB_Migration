@@ -724,3 +724,105 @@ Desktop browser only. Minimum 1280px wide, 768px tall. The ER diagram, three-pan
 **Below 1280px:** ER diagram is horizontally scrollable. Bottom panels reflow to 2-column (table grid + questions full width, errors below). Not a first-class supported size; a banner informs the user of the recommended viewport.
 
 This is not a tablet or phone product. The Tech Lead review `/review` route is designed to work on any laptop (≥1024px) since tech leads may access from their own machines. Below 1024px, the review page maintains its single-column centered layout (max-width 760px), which works down to ~600px wide with horizontal scrolling of the field table only.
+
+---
+
+## Screen Spec — PostgreSQL PII Protection Tab
+
+> _Added 2026-12-22. Implements FR-9.2–FR-9.17 (PRD addendum A-8). Describes the controls that exist in `features/portfolio/pg-migration-panel/pg-migration-panel.component.html`. Not part of the Elasticsearch flow._
+
+**Actor:** Developer or Tech Lead working in the **PostgreSQL migration** panel (collapsible section of the portfolio/migration dashboard).
+
+**Purpose:** Let the person see which columns look like personal data, decide how each one is protected while it is copied, and approve that decision. The data cannot be loaded until they approve.
+
+**Where it sits:** tab 4 of the panel: `1 · Connection` → `2 · Compare schemas` → `3 · Mapping review` → **`4 · PII protection`** → `5 · Load data` → `6 · Validate`. A small dot on the tab shows the state: green (approved) or amber (not approved). When the pipeline reaches APPROVE and the mapping is approved but PII is not, the panel opens itself on this tab.
+
+### Layout (top to bottom)
+
+```
+┌───────────────────────────────────────────────────────────────────────────────┐
+│ intro line: names only are read, never data. The data cannot be loaded until you approve. │
+│ [warning]  mapping not approved → [Go to Mapping review]                       │
+│ [status card]  PII protection not approved yet — 7 PII of 42 mapped (5 found automatically), │
+│                4 protected, 3 kept as they are.                                │
+│ ┌ Hashing (destination key) ┐ ┌ Encryption (destination key) ┐ ┌ Source decryption key ┐ │
+│ │ Algorithm / Key source    │ │ Algorithm / Nonce / Key source│ │ Algorithm / Key source │ │
+│ │ [Save settings] key state │ │ [Save settings] key state     │ │ [Save settings] state  │ │
+│ └───────────────────────────┘ └───────────────────────────────┘ └───────────────────────┘ │
+│ filters: [search] [PII columns ▾] [category ▾] [method ▾]   Showing N of M     │
+│ bulk bar (when rows are selected): N selected [method ▾][Apply method][Mark as PII] │
+│     [Not PII][Mark source-encrypted][Clear source-encrypted][Clear]            │
+│ table: ☐ | Table | Column (auto) | Type (SQL Server → PostgreSQL) | PII | Source encrypted │
+│        | Category | Protection ▾ | Options                                     │
+│ [Approve PII protection]                                                        │
+└───────────────────────────────────────────────────────────────────────────────┘
+```
+
+### The table
+
+- **One row per mapped column** of every approved table (columns of excluded or unmapped tables are not listed). Default filter: "PII columns". Other filters: PII kept as is, found automatically, all mapped columns. At most 200 rows are drawn; a note says "Only the first 200 rows are listed. Narrow the filters to see the rest."
+- **Column cell:** the name, plus a small "auto" tag when the name was detected automatically.
+- **Type cell:** `SQL Server type → PostgreSQL type` (`?` if unknown).
+- **PII checkbox:** turning it off forces the method back to Keep as is. **Category** dropdown is disabled while PII is off.
+- **Protection dropdown (limited by what fits).** It lists only the methods the destination column can take: Keep as is, Mask, Hash, Encrypt, Generalize, Redact. Rules: Mask needs text; Hash needs text wide enough for the digest (always fits a table the copy creates); Encrypt needs text wide enough for the ciphertext; Generalize needs a date or timestamp; Redact needs a nullable column; binary source columns offer no Mask or Encrypt. If a saved choice no longer fits (for example after the destination type changed) it stays selected, labelled "(does not fit)", and approval is blocked. For a **source-encrypted** column "Keep as is" and "Generalize" are not offered, and a red line "Choose how to protect the decrypted value" shows while its method is still Keep as is.
+- **Options cell:** for Mask, the mask controls (below); for Hash and Encrypt, the algorithm label from the matching key card; empty otherwise.
+- **Selection and bulk bar:** the header checkbox selects every row in the current filter. The bulk method list shows only methods **every** selected column accepts. Choosing Mask in the bulk bar shows the mask controls for the bulk rule; Hash or Encrypt shows "Uses the Hashing / Encryption settings above."
+
+### Mask options with live example
+
+Shown inline in the Options cell (and under the bulk bar). Controls: **Preset** dropdown (Keep the last 4; Keep the first 2 and last 2; Email: first letter and domain; Keep separators and the last 4; Hide everything), **keep first** and **keep last** (whole numbers 0–20), **mask char** (one visible character), **keep separators (- . space)**, **keep email domain**. A row's rule is saved as soon as a control changes (and sets the method to Mask). For sensitive categories a hint says "At most N characters may be kept for this category." Beneath the controls a **live example** applies the rule on the screen to a sample, `4111-1111-1111-1234 → <result>` and, when "keep email domain" is on, `jane.doe@example.com → <result>` (the same algorithm the backend uses; sample values are fixed text, never taken from the data).
+
+### Source-encrypted checkbox
+
+A column with a **Source encrypted** checkbox means: the value in SQL Server is already encrypted with this tool's own Fernet or AES-256-GCM layout. The tool decrypts it with the source key, then protects it with the method chosen in the same row. A line under the table says so. Ticking it:
+- marks the column as PII automatically (its plaintext must not land as is);
+- reloads the screen state, because the list of allowed methods changes; a previous method that no longer fits resets to Keep as is, so the person chooses again;
+- shows all three key cards (see below).
+
+"Mark source-encrypted" and "Clear source-encrypted" in the bulk bar do the same for a selection.
+
+### The three key cards
+
+Cards appear only for keyed methods that are in use, as a labelled group each. **When any column is source-encrypted, all three cards are shown together** so both ends of the data's journey are visible.
+
+| Card title | What it configures | Notes in the card |
+|---|---|---|
+| **Hashing settings (destination key)** | Algorithm (HMAC-SHA-256 recommended, HMAC-SHA-512, SHA-256 or SHA-512 with salt); key source; "Different key per column" checkbox | "Breaks joins between columns; off by default." |
+| **Encryption settings (destination key)** | Algorithm (Fernet, AES-256-GCM); for AES-GCM a Nonce / IV choice (random or deterministic); key source | Fernet: "Fernet generates its own random IV per value." |
+| **Source decryption key** | Algorithm of the data already in the source (Fernet or AES-256-GCM); key source | "Only needed for columns that are already encrypted in SQL Server with this tool's Fernet / AES-256-GCM format. Must be the 32-byte base64 key that encrypted the source data; passphrases are not accepted." The list of key sources does **not** include "Generate a key". |
+
+**Key source** options: Azure Key Vault secret (vault URL + secret name), Environment variable (name), Secret file (path), Enter a key or passphrase, and, for the two destination cards only, Generate a key and keep it in a local key file (a note says the file is created on approval and must be backed up). The source and destination keys are separate settings; they may be the same or different.
+
+**Write-only key input.** With "Enter a key or passphrase" the card shows a **password-type** input (`autocomplete="new-password"`) labelled Secret key / Salt (hash), Encryption key (encrypt) or Source key (source), with a placeholder ("Key or passphrase (min 12 characters)" or "32-byte base64 key"). A stored key is never shown back: the card says "A key is stored (fingerprint xxxxxxxx). Leave empty to keep it." and the input is emptied after every save. The fingerprint is a short tag so the person can tell which key is in use; it is not the key.
+
+**Save settings button and its reason text.** The button is disabled while the required fields of the chosen key source are empty, or while a typed key is too short. When a typed key is too short, red text next to the button says why: destination keys "Too short: use at least 12 characters."; source key "Too short: a source key is 43–44 characters of base64 (32 bytes)." Otherwise the line beside the button shows, in order: the key problem returned by the server (for example that an environment variable is not set), "Key in use: fingerprint …", or "Key will be created on approval". Known gap: an empty environment-variable name, file path, vault URL or secret name disables the button without a reason line. A line under the cards says "Changing the key or algorithm after approval asks for approval again."
+
+### Approval gate — states and messages
+
+| State | What the person sees | Approve button |
+|---|---|---|
+| Mapping not approved (or changed after approval) | Amber banner: "The mapping is not approved yet (or was changed after you approved it), so PII protection cannot be approved." with a **Go to Mapping review** button (switches to tab 3) and the instruction to click Approve mapping, then come back | Disabled |
+| Mapping approved, no column marked PII | Amber banner: "No column is marked as PII. If that is right, click Approve PII protection below to confirm that nothing needs protecting; this step cannot be skipped." | Enabled |
+| Not approved yet | Status card in the "bad" style: "PII protection not approved yet — N PII column(s) of M mapped (K found automatically), P protected, U kept as they are." | Enabled |
+| A saved method no longer fits | Status card adds in red: "N have a method that no longer fits the destination column." Server also answers 409 "N column(s) have a method that does not fit the destination column" if approval is attempted | Enabled; the server refuses |
+| A key cannot be read | Amber "Fix before approving:" list, one line per card in use ("Hashing settings (destination key) – Environment variable X is not set") | Disabled while the list is shown |
+| PII columns kept as is | After the click, a confirmation dialog: "N PII column(s) are set to "Keep as is" and will be copied unprotected. Approve anyway?" Cancel leaves it unapproved | Click opens the dialog |
+| Source-encrypted column left on Keep as is | Red "Choose how to protect the decrypted value" in its row; approval is refused and cannot be overridden by the confirmation | Server refuses (409) |
+| Generated key created | Amber note: a local key file was created in the backend's `.agenticdbmigrator` folder; back it up, it is not committed to git | — |
+| Approved | Status card normal: "PII protection approved — …"; the button reads **Approved** and is disabled; note "Any change to the mapping or to a column above asks for approval again." The tab dot turns green | Disabled |
+| No mapping yet | "There is no mapping yet. Propose and approve the mapping first." | — |
+
+**On the Load data tab** the Copy rows button depends on the mapping approval only; if PII is not approved the server answers 409 and the panel shows "Review and approve the PII protection first (PII protection tab)" in the red error line. The same applies to the pipeline's Migrate stage and to starting a PostgreSQL migration from the dashboard ("PII protection is not approved yet: review it in the PII protection tab of the PostgreSQL panel"). Known inconsistency: the Mapping review tab's text still says "Open 4 · Load data", but Load data is now tab 5.
+
+### Honest copy (what the screen says and must keep saying)
+
+- "Only column names are read here, never the data."
+- Hash is described as keyed and one-way ("the same value gives the same hash, so joins still work"); Encrypt "can be reversed with the key". The screen must not call any method "anonymisation".
+- A hashed or encrypted destination column that is an existing, narrower column is not offered the method; the footer note tells the person to change that column's destination type to `text` first.
+
+### Accessibility notes
+
+- **Labels:** every filter and table control has an accessible name: the filter selects have `aria-label` ("Show", "Category", "Method"); each row's checkboxes and dropdowns carry the column in their label ("Select table.column", "PII: table.column", "Source encrypted: table.column", "Category: table.column", "Protection: table.column"); the select-all checkbox is "Select all shown"; the bulk method select is "Method for the selected columns"; the mask preset select is "Masking preset". The key-card fields are wrapped in `<label>` elements (Algorithm, Nonce / IV, Key source, key input, environment variable name, secret file path, vault URL, secret name).
+- **Roles:** each key card is `role="group"` with `aria-label` equal to its title; the "Choose how to protect the decrypted value" hint has `role="status"`; the panel header button exposes `aria-expanded`.
+- **Not conveyed by colour alone:** state is also written as text ("approved" / "not approved yet", "(does not fit)", "Too short: …").
+- **Known gaps against the floor above:** the mask controls inside a table row (preset, keep first, keep last, mask char, the two checkboxes) are named "keep first", "Masking preset" and so on without the column, so a screen-reader user does not hear which column they belong to; the Save-button reason text and the approval warnings are not tied to their controls with `aria-describedby` and are not live regions (only the source-encrypted hint is); the unprotected-columns confirmation uses the browser's native dialog. Fix these before claiming the WCAG 2.2 AA target for this tab.
