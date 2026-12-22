@@ -1,6 +1,8 @@
 """Read the destination PostgreSQL schema into the same TableMetadata the source side uses."""
 
 from sqlalchemy import create_engine, inspect, text
+from sqlalchemy.dialects.postgresql.base import ischema_names
+from sqlalchemy.types import UserDefinedType
 
 from app.models.schemas import ColumnMetadata, TableMetadata
 from app.services.pg.config import PgConfig
@@ -11,6 +13,17 @@ class PgColumn(ColumnMetadata):
 
     has_default: bool = False
 
+
+class _Xml(UserDefinedType):
+    """SQLAlchemy has no PostgreSQL xml type; without it reading a destination that has an xml column fails ("Can't generate DDL for NullType()")."""
+
+    cache_ok = True
+
+    def get_col_spec(self, **kw) -> str:
+        return "xml"
+
+
+ischema_names.setdefault("xml", _Xml)
 
 # Platform-managed bookkeeping tables are not migration targets.
 _IGNORED = {"__EFMigrationsHistory"}
