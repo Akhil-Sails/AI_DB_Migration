@@ -17,6 +17,7 @@ from pathlib import Path
 from loguru import logger
 
 from app.core.config import settings
+from app.services import project_config
 from app.services.sqlserver_odbc import odbc_query
 from app.models.schemas import (
     CodeInsightConfig,
@@ -103,6 +104,8 @@ def set_sqlserver(config: SqlServerConnectionConfig) -> None:
 
 
 def get_sqlserver_config() -> SqlServerConnectionConfig:
+    if (own := project_config.scoped("sqlserver")) is not None:
+        return SqlServerConnectionConfig(**own)
     if _sqlserver is not None:
         return _sqlserver
     return SqlServerConnectionConfig(
@@ -145,6 +148,8 @@ def set_elasticsearch(config: ElasticsearchConnectionConfig) -> None:
 
 
 def get_elasticsearch_config() -> ElasticsearchConnectionConfig:
+    if (own := project_config.scoped("elasticsearch")) is not None:
+        return ElasticsearchConnectionConfig(**own)
     if _elasticsearch is not None:
         return _elasticsearch
     return ElasticsearchConnectionConfig(
@@ -163,6 +168,8 @@ def set_llm(config: LlmConnectionConfig) -> None:
 
 
 def get_llm_config() -> LlmConnectionConfig:
+    if (own := project_config.scoped("llm")) is not None:
+        return LlmConnectionConfig(**own)
     if _llm is not None:
         return _llm
     return LlmConnectionConfig(
@@ -184,6 +191,8 @@ def set_migration(config: MigrationSettingsConfig) -> None:
 
 
 def get_migration_config() -> MigrationSettingsConfig:
+    if (own := project_config.scoped("migration")) is not None:
+        return MigrationSettingsConfig(**own)
     if _migration is not None:
         return _migration
     return MigrationSettingsConfig(
@@ -203,6 +212,8 @@ def set_code_insight(config: CodeInsightConfig) -> None:
 
 
 def get_code_insight_config() -> CodeInsightConfig:
+    if (own := project_config.scoped("code_insight")) is not None:
+        return CodeInsightConfig(**own)
     if _code_insight is not None:
         return _code_insight
     return CodeInsightConfig()

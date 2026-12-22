@@ -48,3 +48,17 @@ async def test_refuses_mapped_unknown_and_taken_and_creates_nothing():
                                 run_ddl=lambda c, s: scripts.append(s), read=lambda c: DST + [CREATED])
     assert [r["ok"] for r in out] == [False, True] or [r["ok"] for r in out] == [True, False]
     assert len(scripts) == 1 and scripts[0].count("CREATE TABLE") == 1  # only one of the twins is created
+
+
+async def test_empty_destination_gets_every_approved_table_before_the_copy():
+    from app.services.pg.create_tables import ensure_generated_tables
+
+    m = await propose_mapping(SRC, [])  # no destination schema at all
+    assert not m.destination_schema_exists
+    approve_where(m, {"generated", "exact", "fuzzy"})
+    scripts = []
+    n = ensure_generated_tables(m, SRC, CFG, run_ddl=lambda c, s: scripts.append(s), read=lambda c: [])
+    assert n == 2 and scripts[0].count("CREATE TABLE") == 2
+    # a destination that already has the tables is left alone
+    m2 = await propose_mapping(SRC, DST)
+    assert ensure_generated_tables(m2, SRC, CFG, run_ddl=lambda c, s: scripts.append(s), read=lambda c: DST) == 0

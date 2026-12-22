@@ -5,7 +5,7 @@ from pathlib import Path
 import socketio
 from alembic import command as alembic_command
 from alembic.config import Config as AlembicConfig
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from loguru import logger
 
@@ -32,6 +32,7 @@ from app.api.routes import (
     pg_migration,
     copilot,
 )
+from app.api.scope import activate_request_scope
 from app.api.websocket.server import sio
 from app.core.config import settings
 
@@ -97,6 +98,7 @@ app = FastAPI(
     title="AgenticDBMigrator API",
     version="0.1.0",
     lifespan=lifespan,
+    dependencies=[Depends(activate_request_scope)],
 )
 
 app.add_middleware(

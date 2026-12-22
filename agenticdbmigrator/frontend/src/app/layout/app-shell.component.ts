@@ -1,4 +1,5 @@
 import { Component, computed, inject } from '@angular/core';
+import { DestinationService } from '../core/services/destination.service';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { filter, map, startWith } from 'rxjs';
@@ -33,6 +34,7 @@ function _routeName(url: string): string {
   styleUrl: './app-shell.component.scss',
 })
 export class AppShellComponent {
+  readonly dest = inject(DestinationService);
   private router = inject(Router);
   private actionItemsService = inject(ActionItemsService);
   private reviewService = inject(ReviewService);
@@ -72,6 +74,8 @@ export class AppShellComponent {
   readonly approvedMappingCount = this.reviewService.approvedCount;
 
   readonly isOnline = computed(() => this.socket.isConnected());
+  // Several migrations can run at once; one global stepper there would not say which it belongs to (each card shows its own progress).
+  readonly isPortfolio = computed(() => { const u = this.currentUrl().split('?')[0]; return u === '/' || u.startsWith('/portfolio'); });
   readonly isCommandCenter = computed(() => this.currentUrl().startsWith('/dashboard'));
 
   isCurrentRoute(path: string): 'page' | null {

@@ -182,7 +182,7 @@ export class ProgressSummaryComponent implements OnDestroy {
   }
 
   private loadRiskReport(sessionId: string): void {
-    if (this.riskReport()) return; // Already loaded
+    if (this.riskReport() || this.dest.engine() === 'postgresql') return; // Already loaded; the report covers Elasticsearch plans only
 
     this.loadingRiskReport.set(true);
     this.http

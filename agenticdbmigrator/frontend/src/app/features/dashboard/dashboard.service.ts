@@ -92,6 +92,12 @@ export class DashboardService {
       }
     });
 
+    // The destination follows this session's project, even before any schema exists to load.
+    effect(() => {
+      const sid = this.sessionId();
+      if (sid) this.syncDestination(sid);
+    });
+
     // Proactively load the ER graph / table list whenever the session changes, not just
     // reactively from the first er_diagram:node_status_changed event. Reaching MIGRATE (or
     // any later stage) via a direct ?session_id= query-param jump — rather than by walking
@@ -256,6 +262,18 @@ export class DashboardService {
    * decided per table in the PG mapping (approved / excluded) and loaded table by table, so show that instead.
    * Also sets the destination from this migration's own project, not the browser-wide Settings choice.
    */
+  private syncDestination(sid: string): void {
+    this.http
+      .get<{ data: { target_engine: string; active_session_id: string | null }[] }>(`${environment.apiUrl}/api/projects`, { context: new HttpContext().set(SILENT_ERROR, true) })
+      .subscribe({
+        next: (res) => {
+          const project = res.data.find((p) => p.active_session_id === sid);
+          if (project) this.dest.set(project.target_engine.toLowerCase() === 'postgresql' ? 'postgresql' : 'elasticsearch');
+        },
+        error: () => undefined,
+      });
+  }
+
   private applyDestinationStatuses(sid: string): void {
     const quiet = { context: new HttpContext().set(SILENT_ERROR, true) };
     const api = environment.apiUrl;

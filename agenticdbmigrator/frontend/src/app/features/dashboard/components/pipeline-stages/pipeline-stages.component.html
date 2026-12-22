@@ -1,6 +1,6 @@
 <nav class="pipeline-stages" aria-label="Pipeline stages">
   <ol class="pipeline-stages__list" role="list">
-    @for (stage of stages; track stage) {
+    @for (stage of stages(); track stage) {
       <li
         class="pipeline-stages__item"
         [class.pipeline-stages__item--active]="stageStatus(stage) === 'active'"
@@ -10,9 +10,9 @@
       >
         <button
           class="pipeline-stages__pill"
-          [disabled]="stageStatus(stage) !== 'completed'"
-          [title]="stageStatus(stage) === 'completed' ? stageLabels[stage] + ' — click to view summary' : stageLabels[stage]"
-          [attr.aria-label]="stageLabels[stage] + (stageStatus(stage) === 'completed' ? ', completed, click to view summary' : stageStatus(stage) === 'active' ? ', active' : ', pending')"
+          [disabled]="!canOpen(stage)"
+          [title]="canOpen(stage) ? stageLabels[stage] + (destination.engine() === 'postgresql' ? ' — click to open' : ' — click to view summary') : stageLabels[stage]"
+          [attr.aria-label]="stageLabels[stage] + (stageStatus(stage) === 'completed' ? ', completed' : stageStatus(stage) === 'active' ? ', active' : ', pending') + (canOpen(stage) ? (destination.engine() === 'postgresql' ? ', click to open' : stageStatus(stage) === 'completed' ? ', click to view summary' : '') : '')"
           (click)="onStageClick(stage)"
         >
           @if (stageStatus(stage) === 'completed') {

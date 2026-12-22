@@ -13,9 +13,36 @@ from loguru import logger
 from app.models.schemas import TableMetadata
 
 CALL_TYPE = "PG_MAPPING"
-_TABLE_BATCH = 12
 LLM_TIMEOUT_S = 120  # a local CPU model can run for an hour on one batch; give up and use the rule-based result
 _MAX_DEST_COLS_SHOWN = 15
+_MAX_SRC_COLS_SHOWN = 12
+# Hosted tiers cap request size (Groq on_demand: HTTP 413 above a few thousand tokens, ~4 chars each).
+# Budgets are in characters: destination list + one batch of source tables must stay under the cap together.
+_DEST_BUDGET = 8000
+_BATCH_BUDGET = 6000
+_MAX_BATCH_ITEMS = 12
+
+
+def _dest_text(free: list[TableMetadata]) -> str:
+    """Destination tables with as many columns as fit the budget; names only as the last resort."""
+    for cols in (_MAX_DEST_COLS_SHOWN, 5, 0):
+        text = "\n".join(_brief(d, cols) if cols else d.name for d in free)
+        if len(text) <= _DEST_BUDGET:
+            return text
+    return text[:_DEST_BUDGET].rsplit("\n", 1)[0]  # shortcut: >~300 destination tables are cut; shortlist by name similarity then
+
+
+def _batches(items: list, size) -> list[list]:
+    """Greedy batches of at most _MAX_BATCH_ITEMS items and _BATCH_BUDGET characters (an oversized item goes alone)."""
+    out, cur, used = [], [], 0
+    for it in items:
+        n = max(size(it), 1)
+        if cur and (used + n > _BATCH_BUDGET or len(cur) >= _MAX_BATCH_ITEMS):
+            out.append(cur)
+            cur, used = [], 0
+        cur.append(it)
+        used += n
+    return out + [cur] if cur else out
 
 
 def _brief(t: TableMetadata, limit: int | None = None) -> str:
@@ -52,16 +79,15 @@ def make_suggesters(session_id: str):
     info = {"provider": provider, "model": model, "failed_batches": 0, "last_error": None}
 
     async def suggest_tables(unmatched, free):
-        dest_text = "\n".join(_brief(d, _MAX_DEST_COLS_SHOWN) for d in free)
+        dest_text = _dest_text(free)
         out: dict[str, tuple[str, str]] = {}
-        for i in range(0, len(unmatched), _TABLE_BATCH):
-            batch = unmatched[i:i + _TABLE_BATCH]
+        for batch in _batches(unmatched, lambda t: len(_brief(t, _MAX_SRC_COLS_SHOWN))):
             prompt = (
                 "You map legacy SQL Server tables to a redesigned PostgreSQL schema by MEANING, not by name alone.\n"
                 "For each source table, pick the single best destination table from the list, or null if none fits.\n"
                 "Use ONLY destination names from the list. Do not invent names.\n"
                 'Reply with JSON only: {"tables":[{"source":"<name>","dest":"<name or null>","reason":"<short>"}]}\n\n'
-                f"SOURCE TABLES:\n{chr(10).join(_brief(t) for t in batch)}\n\nDESTINATION TABLES:\n{dest_text}"
+                f"SOURCE TABLES:\n{chr(10).join(_brief(t, _MAX_SRC_COLS_SHOWN) for t in batch)}\n\nDESTINATION TABLES:\n{dest_text}"
             )
             try:
                 data = await _ask(llm, provider, model, session_id, prompt)
@@ -77,16 +103,17 @@ def make_suggesters(session_id: str):
 
     async def suggest_columns(gaps):
         out: dict[str, dict[str, str]] = {}
-        items = list(gaps.items())
-        for i in range(0, len(items), _TABLE_BATCH):
-            blocks = []
-            for tname, (src, dst, cols) in items[i:i + _TABLE_BATCH]:
-                left = [c for c in src.columns if any(m.source == c.name and m.dest is None for m in cols)]
-                used = {m.dest for m in cols if m.dest}
-                free = [c for c in dst.columns if c.name not in used]
-                blocks.append(f"TABLE {tname} -> {dst.name}\n  unmatched source columns: "
-                              f"{', '.join(f'{c.name}:{c.data_type}' for c in left)}\n  free destination columns: "
-                              f"{', '.join(f'{c.name}:{c.data_type}' for c in free)}")
+        def block(item) -> str:
+            tname, (src, dst, cols) = item
+            left = [c for c in src.columns if any(m.source == c.name and m.dest is None for m in cols)]
+            used = {m.dest for m in cols if m.dest}
+            free = [c for c in dst.columns if c.name not in used]
+            return (f"TABLE {tname} -> {dst.name}\n  unmatched source columns: "
+                    f"{', '.join(f'{c.name}:{c.data_type}' for c in left)}\n  free destination columns: "
+                    f"{', '.join(f'{c.name}:{c.data_type}' for c in free)}")
+
+        for chunk in _batches([(k, v, block((k, v))) for k, v in gaps.items()], lambda x: len(x[2])):
+            blocks = [b for _, _, b in chunk]
             prompt = (
                 "Map unmatched legacy SQL Server columns to free columns of the destination table by MEANING and type.\n"
                 "Use ONLY the free destination columns listed; use null when nothing fits.\n"

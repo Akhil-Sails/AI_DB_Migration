@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, signal, OnInit } from '@angular/core';
 import { DestinationService } from '../../core/services/destination.service';
 import { RouterLink, Router, ActivatedRoute } from '@angular/router';
+import { ActiveMigrationService } from '../../core/services/active-migration.service';
 import { DashboardService } from '../dashboard/dashboard.service';
 import { PipelineService } from '../../core/services/pipeline.service';
 import { ResolutionDeskService } from '../resolution-desk/services/resolution-desk.service';
@@ -47,6 +48,7 @@ export class CommandCenterComponent implements OnInit {
   private router = inject(Router);
   private route = inject(ActivatedRoute);
   readonly dashboardSvc = inject(DashboardService);
+  readonly migration = inject(ActiveMigrationService);
   readonly pipelineSvc = inject(PipelineService);
   readonly resolutionDeskSvc = inject(ResolutionDeskService);
   readonly codeInsightSvc = inject(CodeInsightService);

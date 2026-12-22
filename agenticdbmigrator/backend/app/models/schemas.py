@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 # ── Action Items ───────────────────────────────────────────────────────────
@@ -209,7 +209,7 @@ class PipelineMetadata(BaseModel):
 
 class SqlServerConnectionConfig(BaseModel):
     host: str
-    port: int = 1433
+    port: int = Field(1433, ge=1, le=65535)
     database: str
     username: str = ""
     password: str = ""
@@ -221,7 +221,7 @@ class SqlServerConnectionConfig(BaseModel):
 
 class ElasticsearchConnectionConfig(BaseModel):
     host: str
-    port: int = 9200
+    port: int = Field(9200, ge=1, le=65535)
     index_prefix: str = "migration"
     username: str = ""
     password: str = ""
@@ -239,12 +239,12 @@ class LlmConnectionConfig(BaseModel):
 
 
 class MigrationSettingsConfig(BaseModel):
-    batch_size: int = 1000
-    spot_check_sample_size: int = 50
-    migration_concurrency: int = 3    # tables migrated in parallel
-    checkpoint_interval: int = 10     # write checkpoint every N batches
-    max_batch_bytes: int = 5_000_000  # adaptive batch ceiling (5 MB estimated)
-    migration_shard_count: int = 1    # concurrent PK-range workers per eligible table (1 = off)
+    batch_size: int = Field(1000, ge=1)
+    spot_check_sample_size: int = Field(50, ge=1)
+    migration_concurrency: int = Field(3, ge=1)    # tables migrated in parallel
+    checkpoint_interval: int = Field(10, ge=1)     # write checkpoint every N batches
+    max_batch_bytes: int = Field(5_000_000, ge=1)  # adaptive batch ceiling (5 MB estimated)
+    migration_shard_count: int = Field(1, ge=1)    # concurrent PK-range workers per eligible table (1 = off)
 
 
 class ConnectionTestRequest(BaseModel):

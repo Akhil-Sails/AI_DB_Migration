@@ -476,3 +476,10 @@ app-errors-panel {
   color: var(--color-warning);
   margin: 0;
 }
+
+.cc-migration {
+  margin: 2px 0 4px;
+  font-size: 14px;
+  color: var(--color-text-secondary, #57606a);
+  strong { color: var(--color-text-primary, #1f2328); }
+}

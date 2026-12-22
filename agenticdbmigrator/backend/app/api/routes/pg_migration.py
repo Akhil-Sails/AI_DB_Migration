@@ -7,11 +7,12 @@ from fastapi.responses import JSONResponse, PlainTextResponse
 from pydantic import BaseModel
 
 from app.core.tasks import spawn
-from app.services import connection_config
+from app.services import connection_config, project_config
 from app.services.pg import connection, ddl, mapping, mapping_llm, mapping_store, schema_compare, schema_reader
 from app.services.pg.config import PgConfig, get_pg_config, set_pg_config
 from app.services.pg.copy_rows import copy_rows
-from app.services.pg.create_tables import create_missing_tables
+from app.services.pg.validate_rows import count_rows
+from app.services.pg.create_tables import create_missing_tables, ensure_generated_tables
 from app.services.schema_extractor import SchemaExtractor
 
 router = APIRouter(prefix="/api/pg", tags=["PostgreSQL target"])
@@ -31,7 +32,7 @@ def _configured() -> PgConfig | None:
 
 
 async def _in_thread(fn, *args):
-    return await asyncio.get_event_loop().run_in_executor(None, fn, *args)
+    return await asyncio.to_thread(fn, *args)  # to_thread keeps the migration's own settings in scope
 
 
 class SourceUnavailable(Exception):
@@ -57,7 +58,12 @@ async def get_connection() -> JSONResponse:
 async def put_connection(cfg: PgConfig) -> JSONResponse:
     if not cfg.password:  # blank means "keep the stored password", as the SQL Server settings do
         cfg = cfg.model_copy(update={"password": get_pg_config().password})
-    set_pg_config(cfg)
+    if (pid := project_config.active_id()) and (own := project_config.load(pid)) is not None:
+        if _copy_state["running"]:
+            return _err("A copy is running: wait for it to finish before changing the destination")
+        project_config.save(pid, {**own, "pg": cfg.model_dump()})  # a migration edits its own destination, not the global one
+    else:
+        set_pg_config(cfg)
     return JSONResponse({"data": {"status": "saved"}})
 
 
@@ -92,6 +98,7 @@ async def compare() -> JSONResponse:
         return _err(str(exc), 502)
     dest = await _in_thread(schema_reader.read_destination, cfg)
     report = schema_compare.compare_schemas(source, dest)
+    mapping_store.mark("compared", cfg.key)
     return JSONResponse({"data": {"destination_schema_exists": bool(dest), **report.model_dump()}})
 
 
@@ -131,6 +138,11 @@ class ApproveRequest(BaseModel):
     confidences: list[str] = ["exact", "generated"]
 
 
+class BulkRequest(BaseModel):
+    sources: list[str]
+    action: str  # approve | exclude | include
+
+
 def _mapping_payload(m: mapping.PgMapping) -> dict:
     return {**m.model_dump(exclude={"source_columns", "dest_columns"}), "summary": m.summary()}
 
@@ -160,6 +172,7 @@ async def propose_mapping(req: ProposeRequest) -> JSONResponse:
     else:
         m.llm = {"used": False, "skipped_reason": skipped or ("no predefined destination schema" if not dest else None)}
     mapping_store.save_mapping(m)
+    mapping_store.mark("proposed", cfg.key)
     return JSONResponse({"data": _mapping_payload(m)})
 
 
@@ -193,6 +206,31 @@ async def approve_mapping(req: ApproveRequest) -> JSONResponse:
     return JSONResponse({"data": {"approved": n, "summary": m.summary()}})
 
 
+class FinalizeRequest(BaseModel):
+    accept_warnings: bool = False
+
+
+@router.post("/mapping/finalize")
+async def finalize_mapping(req: FinalizeRequest) -> JSONResponse:
+    """The Approve step: every table decided, and no approved table likely to fail unless the person accepts that.
+
+    Any later change to a table's destination or decision undoes the approval (see PgMapping.fingerprint).
+    """
+    cfg, m = _configured(), mapping_store.load_mapping()
+    if not cfg:
+        return _err("PostgreSQL connection is not configured")
+    if not m:
+        return _err("No mapping yet; call /api/pg/mapping/propose first", 404)
+    if not m.summary()["ready"]:
+        return _err("Approve or exclude every table before approving the mapping", 409)
+    issues = m.issues()
+    if issues and not req.accept_warnings:
+        return JSONResponse({"error": f"{len(issues)} table(s) are likely to fail loading", "blocking": [
+            {"source": s, "reasons": r} for s, r in issues.items()]}, status_code=409)
+    mapping_store.mark("approved", f"{cfg.key}|{m.fingerprint()}")
+    return JSONResponse({"data": {"approved": True, "warnings_accepted": len(issues) if issues else 0}})
+
+
 class CreateTablesRequest(BaseModel):
     sources: list[str]
 
@@ -218,6 +256,20 @@ async def create_tables(req: CreateTablesRequest) -> JSONResponse:
     mapping_store.save_mapping(m)
     return JSONResponse({"data": {"created": sum(r["ok"] for r in results), "errors": [r for r in results if not r["ok"]],
                                   "summary": m.summary()}})
+
+
+@router.post("/mapping/bulk")
+async def bulk_mapping(req: BulkRequest) -> JSONResponse:
+    """Approve, exclude or include (undo exclude) a list of tables in one call."""
+    m = mapping_store.load_mapping()
+    if not m:
+        return _err("No mapping yet; call /api/pg/mapping/propose first", 404)
+    try:
+        result = mapping.apply_bulk(m, req.sources, req.action)
+    except ValueError as exc:
+        return _err(str(exc), 422)
+    mapping_store.save_mapping(m)
+    return JSONResponse({"data": {**result, "summary": m.summary(), "tables": [t.model_dump() for t in m.tables]}})
 
 
 @router.post("/mapping/seed-legacy")
@@ -248,16 +300,20 @@ async def start_copy(req: CopyRequest) -> JSONResponse:
         return _err("PostgreSQL connection is not configured")
     if not m or not m.summary()["ready"]:
         return _err("Mapping is not ready: every table must be approved or excluded", 409)
+    if not mapping_store.is_approved(m, cfg.key):
+        return _err("Approve the mapping first (Mapping review tab)", 409)
+    _copy_state.update(running=True, tables={})  # claimed before the first await so two starts cannot both pass
     try:
         source = await _source_tables()
     except SourceUnavailable as exc:
+        _copy_state["running"] = False
         return _err(str(exc), 502)
-    _copy_state.update(running=True, tables={})
 
     url = connection_config.get_sqlserver_url()
 
     async def work() -> None:
         try:  # blocking pyodbc/psycopg work stays off the event loop
+            await _in_thread(lambda: ensure_generated_tables(m, source, cfg))
             await _in_thread(lambda: copy_rows(m, source, url, cfg, truncate=req.truncate,
                                                progress=_copy_state["tables"]))
         except Exception as exc:  # connection/TRUNCATE failures happen before any table starts
@@ -284,15 +340,22 @@ async def copy_and_wait(truncate: bool = False, on_progress=None, skip: dict[str
         raise RuntimeError("PostgreSQL connection is not configured")
     if not m or not m.summary()["ready"]:
         raise RuntimeError("PostgreSQL mapping is not ready: every table must be approved or excluded")
+    if not mapping_store.is_approved(m, cfg.key):
+        raise RuntimeError("PostgreSQL mapping is not approved: use the Approve step in the PostgreSQL panel")
+    _copy_state.update(running=True, tables={})
+    _copy_state.pop("error", None)
     try:
         source = await _source_tables()
     except SourceUnavailable as exc:
+        _copy_state["running"] = False
         raise RuntimeError(str(exc)) from exc
-    _copy_state.update(running=True, tables={})
-    _copy_state.pop("error", None)
     url = connection_config.get_sqlserver_url()
-    task = asyncio.ensure_future(_in_thread(lambda: copy_rows(
-        m, source, url, cfg, truncate=truncate, progress=_copy_state["tables"], skip=skip, should_stop=should_stop)))
+
+    def _run():
+        ensure_generated_tables(m, source, cfg)
+        return copy_rows(m, source, url, cfg, truncate=truncate, progress=_copy_state["tables"], skip=skip, should_stop=should_stop)
+
+    task = asyncio.ensure_future(_in_thread(_run))
     try:
         while not task.done():
             await asyncio.wait({task}, timeout=2)
@@ -330,3 +393,59 @@ async def import_crosswalk(req: CrosswalkImport) -> JSONResponse:
     results = mapping.import_crosswalk(m, req.csv)
     mapping_store.save_mapping(m)
     return JSONResponse({"data": {"applied": sum(r["ok"] for r in results), "errors": [r for r in results if not r["ok"]], "summary": m.summary()}})
+
+
+_validate_state: dict = {"running": False, "tables": {}}
+
+
+class ValidateRequest(BaseModel):
+    session_id: str | None = None
+
+
+@router.post("/validate")
+async def start_validate(req: ValidateRequest) -> JSONResponse:
+    """The Validate step, started by the person after reviewing Load data: source vs destination row counts."""
+    if _validate_state["running"] or _copy_state["running"]:
+        return _err("A copy or validation is already running", 409)
+    cfg, m = _configured(), mapping_store.load_mapping()
+    if not cfg or not m or not m.summary()["ready"]:
+        return _err("PostgreSQL connection and an approved mapping are required", 409)
+    if not mapping_store.is_approved(m, cfg.key):
+        return _err("Approve the mapping first (Mapping review tab)", 409)
+    _validate_state.update(running=True, tables={})
+    _validate_state.pop("error", None)
+    url = connection_config.get_sqlserver_url()
+    if req.session_id:  # the stepper moves to Validate when the person starts it, not when the copy ends
+        from app.api.routes.migration import _set_run_status, sio
+        from app.api.websocket.events import emit_stage_changed
+
+        try:
+            await _set_run_status(req.session_id, status="running", current_stage="VALIDATE")
+            await emit_stage_changed(sio, f"session:{req.session_id}", stage="VALIDATE", previous_stage="MIGRATE")
+        except Exception as exc:  # never leave the flag set: it would block every later validation until restart
+            _validate_state["running"] = False
+            return _err(f"Could not start validation: {str(exc).splitlines()[0][:200]}", 502)
+
+    async def work() -> None:
+        try:
+            tables = await _in_thread(lambda: count_rows(m, url, cfg, _validate_state["tables"]))
+            ok = all(t["status"] == "match" for t in tables.values())
+            _validate_state["passed"] = ok
+            if req.session_id and ok:  # every count matches: write the report and complete the run
+                from app.api.routes.migration import _validate_pg
+
+                counts = {n: (t["source"], t["dest"]) for n, t in tables.items()}
+                await _validate_pg(req.session_id, tables, f"session:{req.session_id}", counts)
+        except Exception as exc:
+            _validate_state["error"] = str(exc).splitlines()[0][:300]
+        finally:
+            _validate_state["running"] = False
+
+    _validate_state.pop("passed", None)
+    spawn(work())
+    return JSONResponse({"data": {"status": "started", "tables": sum(1 for t in m.tables if t.status == "approved")}})
+
+
+@router.get("/validate/status")
+async def validate_status() -> JSONResponse:
+    return JSONResponse({"data": dict(_validate_state)})

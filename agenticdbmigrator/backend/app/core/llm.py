@@ -5,7 +5,7 @@ the LLM must be built from `PipelineMetadata` only — never raw row data, colum
 defaults, or credentials.
 
 Supported providers (configurable via Settings → LLM Configuration):
-  - groq      → ChatGroq    (default model: openai/gpt-oss-20b)
+  - groq      → ChatGroq    (default model: llama-3.1-8b-instant)
   - openai    → ChatOpenAI  (default model: gpt-4o-mini)
   - anthropic → ChatAnthropic (default model: claude-haiku-4-5-20251001)
   - llama_cpp → local llama-server, OpenAI-compatible (default model: qwen3-4b)
@@ -122,7 +122,7 @@ def get_llm() -> Any:
         from langchain_groq import ChatGroq
         return ChatGroq(
             api_key=config.api_key,
-            model=config.model or "openai/gpt-oss-20b",
+            model=config.model or "llama-3.1-8b-instant",
         )
 
     if config.provider == "openai":

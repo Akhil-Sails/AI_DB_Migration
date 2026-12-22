@@ -27,3 +27,12 @@ Lower-priority hardening opportunities surfaced by the three-pass review of the 
 - **Hand-rolled scanner has no notion of char literals or C# 11 raw string literals (`"""..."""`)** — a char literal containing an escaped quote (e.g. `'"'`) can desync the scanner's string/comment state; raw string literals aren't recognized at all and get mis-tokenized as a sequence of adjacent literals. Both are edge cases outside the explicitly-scoped "not a real lexer" limitation already documented in the spec, but worth a real fix if a codebase using either pattern shows up in practice. [agenticdbmigrator/backend/app/services/code_insight/pre_parser.py]
 - **Unterminated string literal (malformed source, or a char-literal desync above) silently consumes the rest of the file as literal text** — no warning/log emitted; every comment and call site after that point is lost for the remainder of that file. Worth a defensive log line if this ever shows up against a real repo. [agenticdbmigrator/backend/app/services/code_insight/pre_parser.py]
 - **Non-`\"` C# escape sequences (`\n`, `\t`, `\\`, `\uXXXX`) are left as literal backslash+char in extracted literal text** rather than being fully unescaped — low real-world impact since multi-line SQL in C# typically uses verbatim (`@"..."`) strings specifically to avoid this, but the docstring's "already-unescaped" claim is broader than what's implemented. [agenticdbmigrator/backend/app/services/code_insight/pre_parser.py]
+
+## Deferred from: code review of PostgreSQL destination, second pass (2026-12-22)
+- Approval fingerprint is SHA-1 truncated to 12 hex characters (local approval token).
+- Destructive actions use native `confirm()`; the TRUNCATE prompt does not name the tables.
+- LLM batching budgets (8000/6000/12) are hard-coded; no 429 backoff.
+- `pg_stage()` reads small JSON files synchronously inside an async path.
+- `to_snake` hashes the bare table name, so equal names in different schemas shorten identically.
+- New TypeScript lines exceed 100 columns (needs a Prettier pass).
+- Dark-mode contrast of `.bad` and `.warn` in the PostgreSQL panel.

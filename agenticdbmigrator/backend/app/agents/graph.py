@@ -21,8 +21,13 @@ from app.agents.state import PipelineState
 
 def _route_after_analyze(
     state: PipelineState,
-) -> Literal["code_insight", "clarify_developer"]:
+) -> Literal["code_insight", "clarify_developer", "__end__"]:
     from app.services import connection_config
+    # PostgreSQL copies table to table: Code Insight, Clarify and the aggregate stages only shape
+    # Elasticsearch documents. The rest of its flow (Compare, Map, Review, Approve) is derived in
+    # pipeline_stage.pg_stage from what has been done in the PostgreSQL panel.
+    if state.get("target_engine") == "postgresql":
+        return END
     # CODE_INSIGHT analyzes BOTH database objects (stored procedures / views / functions /
     # triggers, via the DB engine) and repo files (.cs/.edmx, via repo_path). Stored-proc
     # analysis needs only the DB connection a migration already has — so the stage must NOT
@@ -88,7 +93,7 @@ def build_graph(checkpointer: BaseCheckpointSaver | None = None):
     graph.add_conditional_edges(
         "analyze",
         _route_after_analyze,
-        {"code_insight": "code_insight", "clarify_developer": "clarify_developer"},
+        {"code_insight": "code_insight", "clarify_developer": "clarify_developer", END: END},
     )
     graph.add_conditional_edges(
         "code_insight",

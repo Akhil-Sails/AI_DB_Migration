@@ -6,7 +6,9 @@ destination names) > unmapped. Pure functions plus an async orchestrator that ta
 
 import csv
 import difflib
+import hashlib
 import io
+import json
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 
@@ -39,6 +41,10 @@ class TableMapping(BaseModel):
     dest_required_unmapped: list[str] = []  # NOT NULL destination columns no source column feeds
 
 
+def _text_cut(c: "ColumnMapping") -> bool:
+    return any(i.startswith(("destination length", "source is unbounded text")) for i in (c.issues or []))
+
+
 class PgMapping(BaseModel):
     destination_schema_exists: bool
     tables: list[TableMapping]
@@ -46,6 +52,34 @@ class PgMapping(BaseModel):
     dest_columns: dict[str, dict[str, dict]]
     llm: dict = {"used": False, "skipped_reason": None}
     updated_at: str = ""
+
+    def issues(self) -> dict[str, list[str]]:
+        """Reasons each non-excluded table is likely to fail loading, from the mapping alone (no data read).
+
+        Same rule as the warning symbol in the UI (frontend shared/pg-table-issues.ts). Source columns that are
+        merely left unmapped are not listed: the copy skips them.
+        """
+        out: dict[str, list[str]] = {}
+        for t in self.tables:
+            if t.status == "excluded":
+                continue
+            why = []
+            if t.dest_required_unmapped:
+                why.append(f"{len(t.dest_required_unmapped)} required destination column(s) get no value: {', '.join(t.dest_required_unmapped[:4])}")
+            if n := sum(1 for c in (t.columns or []) if c.type_level == "incompatible"):
+                why.append(f"{n} column(s) have incompatible types")
+            # Too-long text is cut by the copy and reported on the Load data tab, so it does not block approval.
+            if n := sum(1 for c in (t.columns or []) if c.type_level == "lossy" and not _text_cut(c)):
+                why.append(f"{n} column(s) may lose data (too small or imprecise)")
+            if why:
+                out[t.source] = why
+        return out
+
+    def fingerprint(self) -> str:
+        """Changes whenever a table's destination, decision or column mapping changes, so an approval cannot outlive an edit."""
+        rows = [[t.source, t.dest, t.status, [[c.source, c.dest] for c in t.columns]]
+                for t in sorted(self.tables, key=lambda x: x.source)]
+        return hashlib.sha1(json.dumps(rows).encode()).hexdigest()[:12]
 
     def summary(self) -> dict:
         t = self.tables
@@ -85,7 +119,8 @@ def pair_tables(source: list[TableMetadata], dest: list[TableMetadata]) -> dict[
 
 
 def _col_info(c: ColumnMetadata) -> dict:
-    return {"type": c.data_type, "nullable": c.nullable}
+    return {"type": c.data_type, "nullable": c.nullable, "has_default": getattr(c, "has_default", False),
+            "fk": bool(c.is_foreign_key)}
 
 
 def type_check(src_type: str, src_nullable: bool, dest: dict) -> tuple[str, list[str]]:
@@ -126,7 +161,20 @@ def finish_columns(cols: list[ColumnMapping], src: TableMetadata, dest: TableMet
         elif not m.dest:
             m.issues = ["no destination column"]
     fed = {m.dest for m in cols if m.dest}
-    return cols, sorted(c.name for c in dest.columns if not c.nullable and c.name not in fed)
+    return cols, _unfillable({c.name: _col_info(c) for c in dest.columns}, fed)
+
+
+def _unfillable(dest_cols: dict[str, dict], fed: set[str]) -> list[str]:
+    """NOT NULL destination columns that nothing feeds and that the copy has no stand-in for.
+
+    The rest (ids, timestamps, flags, text...) are filled by the copy with a stand-in and reported after the run.
+    A foreign-key column never gets a stand-in (it would point at no parent row), so it is listed when unfed.
+    """
+    from app.services.pg.copy_rows import fallback  # imported late: copy_rows imports this module
+
+    return sorted(n for n, i in dest_cols.items()
+                  if not i["nullable"] and not i.get("has_default") and n not in fed
+                  and (i.get("fk") or not fallback(i["type"])))
 
 
 def _generated(src: TableMetadata) -> TableMapping:
@@ -205,7 +253,22 @@ async def propose_mapping(
 
     m = PgMapping(destination_schema_exists=True, tables=tables, source_columns=src_cols, dest_columns=dst_cols,
                   llm={"used": bool(suggest_tables or suggest_columns), "skipped_reason": None})
-    return _stamp(_keep_decisions(m, previous))
+    return _stamp(_refresh_required(_keep_decisions(m, previous)))
+
+
+def _refresh_required(m: PgMapping) -> PgMapping:
+    """Kept (approved/manual) tables carry the list computed when they were saved; recompute it from the fresh schema."""
+    for t in m.tables:
+        if t.dest and t.dest in m.dest_columns:
+            fed = {c.dest for c in t.columns if c.dest}
+            t.dest_required_unmapped = _unfillable(m.dest_columns[t.dest], fed)
+            for c in t.columns:  # type rules change between releases: re-judge the kept columns too
+                if c.dest in m.dest_columns[t.dest] and c.source in m.source_columns.get(t.source, {}):
+                    s = m.source_columns[t.source][c.source]
+                    c.type_level, c.issues = type_check(s["type"], s["nullable"], m.dest_columns[t.dest][c.dest])
+            if t.status == "approved" and any(c.type_level == "incompatible" for c in t.columns):
+                t.status = "proposed"  # the rules changed under an approval: it needs another look
+    return m
 
 
 def _stamp(m: PgMapping) -> PgMapping:
@@ -261,7 +324,7 @@ def apply_edit(m: PgMapping, source: str, dest: str | None = None, status: str |
             else:
                 c.type_level, c.issues = "", ["no destination column"]
         fed = {c.dest for c in t.columns if c.dest}
-        t.dest_required_unmapped = sorted(n for n, i in m.dest_columns[t.dest].items() if not i["nullable"] and n not in fed)
+        t.dest_required_unmapped = _unfillable(m.dest_columns[t.dest], fed)
     if status:
         if status == "approved" and not t.dest:
             raise ValueError("cannot approve a table that has no destination")
@@ -269,6 +332,31 @@ def apply_edit(m: PgMapping, source: str, dest: str | None = None, status: str |
     elif t.dest and t.status == "unmapped":
         t.status = "proposed"
     return t
+
+
+BULK_ACTIONS = ("approve", "exclude", "include")
+
+
+def apply_bulk(m: PgMapping, sources: list[str], action: str) -> dict:
+    """Approve / exclude / include (undo exclude) many tables at once. Unfit rows are skipped with a reason, not failed."""
+    if action not in BULK_ACTIONS:
+        raise ValueError(f"action must be one of {', '.join(BULK_ACTIONS)}")
+    by = {t.source: t for t in m.tables}
+    applied, skipped = 0, []
+    for s in dict.fromkeys(sources):
+        t = by.get(s)
+        if t is None:
+            skipped.append({"source": s, "reason": "unknown table"})
+        elif action == "approve" and not t.dest:
+            skipped.append({"source": s, "reason": "no destination"})
+        elif action == "approve" and t.status == "excluded":
+            skipped.append({"source": s, "reason": "excluded: include it first"})
+        elif action == "include" and t.status != "excluded":
+            skipped.append({"source": s, "reason": "not excluded"})
+        else:
+            t.status = {"approve": "approved", "exclude": "excluded"}.get(action) or ("proposed" if t.dest else "unmapped")
+            applied += 1
+    return {"applied": applied, "skipped": skipped}
 
 
 def approve_where(m: PgMapping, confidences: set[str]) -> int:

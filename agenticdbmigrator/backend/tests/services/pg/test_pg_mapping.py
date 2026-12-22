@@ -38,7 +38,7 @@ async def test_deterministic_only():
     assert by["dbo.Staff"].status == "unmapped" and by["dbo.Customers"].status == "proposed"
     cols = {c.source: c for c in by["dbo.Customers"].columns}
     assert cols["FullName"].confidence == "exact" and cols["Phone"].dest is None
-    assert by["dbo.Customers"].dest_required_unmapped == ["tenant_id"]  # NOT NULL, nothing feeds it
+    assert by["dbo.Customers"].dest_required_unmapped == []  # NOT NULL, nothing feeds it: the copy fills it with a stand-in
     assert by["dbo.Customers_old"].looks_like_backup
 
 
@@ -120,3 +120,52 @@ async def test_crosswalk_roundtrip():
     assert by == {"dbo.Staff": True, "dbo.Customers_old": True, "dbo.Ghost": False, "dbo.iVerifyCase": False}
     st = {t.source: t.status for t in m.tables}
     assert st["dbo.Staff"] == "approved" and st["dbo.Customers_old"] == "excluded"
+
+
+# ── review patches (BMAD code review, second pass) ────────────────────────
+
+async def test_fingerprint_changes_when_a_column_is_remapped():
+    m = await propose_mapping(SRC, DST)
+    before = m.fingerprint()
+    t = next(x for x in m.tables if x.source == "dbo.Customers")
+    next(c for c in t.columns if c.source == "FullName").dest = None
+    assert m.fingerprint() != before
+
+
+async def test_bulk_approve_skips_excluded_tables():
+    from app.services.pg.mapping import apply_bulk
+
+    m = await propose_mapping(SRC, DST)
+    t = next(x for x in m.tables if x.source == "dbo.Customers")
+    t.status = "excluded"
+    out = apply_bulk(m, ["dbo.Customers"], "approve")
+    assert out["applied"] == 0 and out["skipped"][0]["reason"].startswith("excluded")
+    assert t.status == "excluded"
+
+
+def test_unmapped_required_foreign_key_is_listed_even_with_a_standin_type():
+    from app.services.pg.mapping import _unfillable
+
+    cols = {"company_id": {"type": "uuid", "nullable": False, "has_default": False, "fk": True},
+            "note": {"type": "text", "nullable": False, "has_default": False, "fk": False}}
+    assert _unfillable(cols, set()) == ["company_id"]  # the plain text column gets a stand-in at copy time
+    assert _unfillable(cols, {"company_id"}) == []
+
+
+def test_batches_and_dest_text_stay_inside_their_budgets():
+    from app.services.pg import mapping_llm as ml
+
+    assert [len(b) for b in ml._batches(["a", "b", "c"], lambda _: 0)] == [3]  # a zero size still counts
+    many = [table(f"t{i}", col("c", "int")) for i in range(5000)]
+    assert len(ml._dest_text(many)) <= ml._DEST_BUDGET
+
+
+def test_milestones_survive_a_corrupt_progress_file(tmp_path, monkeypatch):
+    from app.services.pg import mapping_store as ms
+
+    f = tmp_path / "pg_progress.json"
+    f.write_text("{not json", encoding="utf-8")
+    monkeypatch.setattr(ms, "_PROGRESS", f)
+    assert ms.milestones() == {}
+    ms.mark("approved", "x")
+    assert ms.milestones() == {"approved": "x"}

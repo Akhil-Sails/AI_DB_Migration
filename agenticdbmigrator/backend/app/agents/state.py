@@ -22,11 +22,15 @@ class PipelineState(TypedDict):
     # CODE_INSIGHT stage results — set by code_insight_node
     code_insight_result: dict | None
     code_insight_skipped: bool | None
+    # Set by analyze_node: a PostgreSQL target skips the Elasticsearch-only stages (see pipeline_stage.pg_stage).
+    target_engine: str | None
 
 
 VALID_STAGES: frozenset[str] = frozenset({
     "CONNECT",
     "ANALYZE",
+    "COMPARE",
+    "MAP",
     "CODE_INSIGHT",
     "CODE_INSIGHT_REVIEW",
     "CODE_INSIGHT_REVIEWED",

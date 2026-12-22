@@ -3,7 +3,7 @@
 import json
 from pathlib import Path
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy.engine import URL
 
 _PATH = Path(".agenticdbmigrator") / "pg_config.json"
@@ -11,7 +11,7 @@ _PATH = Path(".agenticdbmigrator") / "pg_config.json"
 
 class PgConfig(BaseModel):
     host: str = ""
-    port: int = 5432
+    port: int = Field(5432, ge=1, le=65535)
     database: str = ""
     username: str = ""
     password: str = ""
@@ -20,6 +20,11 @@ class PgConfig(BaseModel):
     @property
     def configured(self) -> bool:
         return bool(self.host and self.database)
+
+    @property
+    def key(self) -> str:
+        """Identifies the destination a comparison/mapping was made for (no secrets)."""
+        return f"{self.host}:{self.port}/{self.database}/{self.schema_name}"
 
     def url(self) -> str:
         return URL.create(
@@ -33,6 +38,10 @@ class PgConfig(BaseModel):
 
 
 def get_pg_config() -> PgConfig:
+    from app.services import project_config
+
+    if (own := project_config.scoped("pg")) is not None:
+        return PgConfig(**own)
     if _PATH.exists():
         return PgConfig(**json.loads(_PATH.read_text(encoding="utf-8")))
     return PgConfig()

@@ -14,7 +14,7 @@ from app.core.database import engine as db_engine
 from app.core.tasks import spawn
 from app.models.db import ScanRun, ScanTelemetry, SharedReport
 from app.models.schemas import SqlServerConnectionConfig
-from app.services import connection_config
+from app.services import connection_config, project_config
 from app.services.readiness_report import filter_black_box_report, generate_pdf
 from app.services.readiness_scan_pipeline import run_readiness_scan
 from app.services.sqlserver_odbc import odbc_query
@@ -184,6 +184,7 @@ async def convert_to_migration(request: ConvertRequest) -> dict:
     #    *different* databases would race on this global. Scoping the connection per
     #    session/run is a cross-cutting change tracked separately (Epic 13 — M2); this
     #    flow deliberately reuses the accepted Settings seam rather than diverging.
+    project_config.activate(None)  # a stale header must not point this new migration at an old one
     connection_config.set_sqlserver(cfg)
 
     session_id = str(uuid4())
@@ -234,6 +235,11 @@ async def convert_to_migration(request: ConvertRequest) -> dict:
             })
         await session.commit()
         run_id = run.id
+        project_id = project.id
+
+    if project_config.load(project_id) is None:
+        project_config.freeze(project_id)  # the scanned connection now belongs to this migration
+    project_config.activate(project_id)
 
     # 3. Start the analysis pipeline with a fresh session (reuses the Settings entry path).
     from app.api.routes.schema import _background_analyze

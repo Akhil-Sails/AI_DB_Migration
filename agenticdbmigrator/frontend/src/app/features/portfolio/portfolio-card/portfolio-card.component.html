@@ -52,35 +52,83 @@
 
 @if (viewing()) {
   <div class="view-overlay" (click)="closeView($event)">
-    <div class="view-dialog" role="dialog" aria-modal="true" [attr.aria-label]="project.name + ' configuration'" (click)="$event.stopPropagation()">
+    <div class="view-dialog" role="dialog" aria-modal="true" [attr.aria-label]="project.name + ' details'" (click)="$event.stopPropagation()">
       <div class="view-head">
         <h3>{{ project.name }}</h3>
         <button class="btn-view" (click)="closeView($event)">Close</button>
       </div>
 
       @if (viewError()) {
-        <p class="view-note">Could not load this migration's configuration.</p>
-      } @else if (viewData(); as d) {
+        <p class="view-note">Could not load this migration's details.</p>
+      } @else if (details(); as d) {
+        <h4>Overview</h4>
         <dl class="view-list">
-          <dt>Migration name</dt><dd>{{ d.name }}</dd>
+          <dt>Migration name</dt><dd>{{ d.name }} <span class="view-hint">(fixed once created)</span></dd>
           <dt>Route</dt><dd>{{ d.source_engine }} &rarr; {{ d.target_engine }}</dd>
+          <dt>Status</dt><dd>{{ d.status | titlecase }}</dd>
+          <dt>Current stage</dt><dd>{{ d.stage ?? '—' }}</dd>
+          <dt>Progress</dt><dd>{{ d.progress }}%</dd>
+          <dt>Pending action items</dt><dd>{{ d.pending_items }}</dd>
           <dt>Created</dt><dd>{{ d.created_at | date: 'medium' }}</dd>
+          <dt>Last deployed</dt><dd>{{ d.last_deployed_at ? (d.last_deployed_at | date: 'medium') : '—' }}</dd>
+          <dt>Session</dt><dd class="mono">{{ d.active_session_id ?? '—' }}</dd>
         </dl>
-        @if (d.config) {
-          @for (s of sections; track s.key) {
-            @if (d.config[s.key]; as sec) {
-              <h4>{{ s.title }}</h4>
-              <dl class="view-list">
-                @for (e of entries(sec); track e.k) {
-                  <dt>{{ e.k }}</dt><dd>{{ e.v }}</dd>
-                }
-              </dl>
+
+        @if (d.runs.length) {
+          <h4>Runs ({{ d.runs.length }})</h4>
+          <dl class="view-list">
+            @for (r of d.runs; track r.id) {
+              <dt>{{ r.created_at | date: 'short' }}</dt><dd>{{ r.status }}</dd>
             }
-          }
-          <p class="view-note">Passwords and API keys are never stored with a migration.</p>
-        } @else {
-          <p class="view-note">No saved configuration for this migration — it was created before configurations were recorded.</p>
+          </dl>
         }
+
+        @if (!d.own_settings) {
+          <p class="view-note">This migration was created before it kept its own settings, so it still follows the global Settings page. Saving here gives it settings of its own.</p>
+        }
+
+        @for (s of sections(); track s.key) {
+          <h4>{{ s.title }}</h4>
+          <div class="edit-grid">
+            @for (f of s.fields; track f.key) {
+              <label [attr.for]="s.key + '-' + f.key">{{ f.label }}</label>
+              @switch (f.type) {
+                @case ('check') {
+                  <input type="checkbox" [id]="s.key + '-' + f.key" [checked]="value(s.key, f.key)" (change)="set(s.key, f, $any($event.target).checked)">
+                }
+                @case ('provider') {
+                  <select [id]="s.key + '-' + f.key" (change)="set(s.key, f, $any($event.target).value)">
+                    @for (p of providers; track p) { <option [value]="p" [selected]="value(s.key, f.key) === p">{{ p }}</option> }
+                  </select>
+                }
+                @case ('secret') {
+                  <input type="password" autocomplete="new-password" [id]="s.key + '-' + f.key" [value]="value(s.key, f.key)"
+                         [placeholder]="hasSecret(s.key, f.key) ? 'saved — leave blank to keep' : 'not set'" (input)="set(s.key, f, $any($event.target).value)">
+                }
+                @default {
+                  <input [type]="f.type === 'number' ? 'number' : 'text'" [id]="s.key + '-' + f.key" [value]="value(s.key, f.key)"
+                         [placeholder]="f.hint ?? ''" (input)="set(s.key, f, $any($event.target).value)">
+                }
+              }
+            }
+          </div>
+          @if (s.test) {
+            <div class="test-row">
+              <button class="btn-view" [disabled]="testing() !== null" (click)="test(s)">
+                {{ testing() === s.key ? 'Testing…' : 'Test connection' }}
+              </button>
+              @if (testResult()[s.key]; as t) {
+                <span [class.ok]="t.ok" [class.bad]="!t.ok" role="status">{{ t.ok ? '✓' : '✗' }} {{ t.text }}</span>
+              }
+            </div>
+          }
+        }
+
+        <div class="save-row">
+          @if (saveMsg(); as m) { <span [class.ok]="m.ok" [class.bad]="!m.ok" role="status">{{ m.text }}</span> }
+          <button class="btn-save" [disabled]="!dirty() || saving()" (click)="save()">{{ saving() ? 'Saving…' : 'Save changes' }}</button>
+        </div>
+        <p class="view-note">Passwords and API keys stay on the server and are never shown. Changes apply to this migration only.</p>
       } @else {
         <p class="view-note">Loading…</p>
       }

@@ -30,3 +30,9 @@ input, select { padding: 6px 8px; border: 1px solid #c4cbd2; border-radius: 6px;
 .b { text-decoration: none; display: inline-block; color: inherit; &.primary { color: #fff; } }
 
 .warn { margin-left: 6px; color: #b45309; cursor: help; }
+.bulk { background: #f6f8fa; border: 1px solid #eaeef2; border-radius: 6px; padding: 6px 10px; margin: 8px 0; }
+.chk { width: 28px; text-align: center; }
+tr.sel > td { background: #ddf4ff; }
+
+.blocking { margin: 6px 0; padding-left: 18px; font-size: 12px; max-height: 160px; overflow: auto; }
+.bad { color: #cf222e; }

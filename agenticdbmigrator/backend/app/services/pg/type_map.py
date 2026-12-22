@@ -1,7 +1,10 @@
 """SQL Server -> PostgreSQL type mapping, naming, and type-compatibility checks."""
 
+import hashlib
 import re
 from dataclasses import dataclass
+
+_PG_MAX_IDENT = 63
 
 _PARAMS = re.compile(r"^\s*([a-z_ ]+?)\s*(?:\(\s*([^)]*)\s*\))?\s*$", re.IGNORECASE)
 
@@ -17,7 +20,12 @@ def to_snake(name: str) -> str:
     """'dbo.iVerifyCase' / 'TATReport' / 'LastName' -> 'i_verify_case' / 'tat_report' / 'last_name'."""
     bare = name.split(".")[-1].strip("[]\"")
     s = re.sub(r"(.)([A-Z][a-z]+)", r"\1_\2", bare)
-    return re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", s).replace(" ", "_").lower()
+    s = re.sub(r"_+", "_", re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", s).replace(" ", "_")).lower()  # Doc_Bureau -> doc_bureau, not doc__bureau
+    if len(s) > _PG_MAX_IDENT:
+        # PostgreSQL silently cuts identifiers at 63 bytes, so long names that differ only at the end collide
+        # ("specified more than once"). Keep a readable prefix and make the tail unique from the full source name.
+        s = s[: _PG_MAX_IDENT - 9].rstrip("_") + "_" + hashlib.sha1(bare.encode()).hexdigest()[:8]  # shortcut: ASCII names, multi-byte could still exceed 63 bytes
+    return s
 
 
 def map_type(mssql_type: str) -> PgType:
@@ -87,6 +95,15 @@ _FAMILIES = {
 }
 
 
+_CONVERTED = {  # (source family, destination family) -> what the row copy does with each value
+    ("int", "bool"): "0/1 become false/true; any other value becomes NULL",
+    ("str", "bool"): "Y/N, T/F, 1/0 convert; any other value becomes NULL",
+    ("str", "date"): "ISO dates convert; unreadable values become NULL",
+    ("str", "ts"): "ISO dates convert; unreadable values become NULL",
+    ("int", "uuid"): "becomes a UUID derived from the id (same id, same UUID); the parent's id uses the same rule",
+}
+
+
 def _family(t: str) -> str:
     base = re.sub(r"\(.*\)", "", t).strip().lower()
     return _FAMILIES.get(base, base)
@@ -104,6 +121,9 @@ def compare_types(source_mssql: str, dest_pg: str) -> tuple[str, str]:
         # Anything can be stored as text; the reverse is unsafe.
         if _family(dest_pg) == "str":
             return "compatible", f"{source_mssql} will be stored as text"
+        converted = _CONVERTED.get((_family(want.sql), _family(dest_pg)))
+        if converted:  # the row copy converts these (see copy_rows._fixer)
+            return "lossy", f"{source_mssql} -> {dest_pg}: {converted}"
         return "incompatible", f"{source_mssql} -> {dest_pg} needs an explicit conversion"
     ws, wd = _length(want.sql), _length(dest_pg)
     if want.sql.startswith("numeric") and wd is not None:

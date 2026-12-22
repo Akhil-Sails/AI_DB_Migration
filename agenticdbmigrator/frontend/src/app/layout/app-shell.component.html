@@ -18,6 +18,7 @@
             <i class="ph ph-chart-line-up"></i>
           </a>
 
+          @if (dest.engine() !== 'postgresql') {
           <a routerLink="/resolution-desk" routerLinkActive="active" [attr.aria-current]="isCurrentRoute('/resolution-desk')" class="sidebar-item" title="Resolution Desk" aria-label="Resolution Desk">
             <span class="icon-wrapper">
               <i class="ph ph-check-square-offset"></i>
@@ -28,14 +29,17 @@
               }
             </span>
           </a>
+          }
 
           <a routerLink="/llm-telemetry" routerLinkActive="active" [attr.aria-current]="isCurrentRoute('/llm-telemetry')" class="sidebar-item" title="LLM Telemetry" aria-label="LLM Telemetry">
             <i class="ph ph-chart-bar"></i>
           </a>
 
+          @if (dest.engine() !== 'postgresql') {
           <a routerLink="/data-quality-triage" routerLinkActive="active" [attr.aria-current]="isCurrentRoute('/data-quality-triage')" class="sidebar-item" title="Data Quality Triage" aria-label="Data Quality Triage">
             <i class="ph ph-shield-warning"></i>
           </a>
+          }
 
           <div class="spacer" style="flex: 1"></div>
 
@@ -83,7 +87,7 @@
   }
 
   <main class="main-content" [class.with-sidebar]="!isTechLead()" [class.with-topbar]="isTechLead()">
-    @if (!isCommandCenter()) { <app-running-step [compact]="true" /> }
+    @if (!isCommandCenter() && !isPortfolio()) { <app-running-step [compact]="true" /> }
     <router-outlet />
   </main>
 </div>

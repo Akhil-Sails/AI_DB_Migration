@@ -22,6 +22,8 @@ export class PipelineService {
 
   readonly currentStage = signal<PipelineStage>('CONNECT');
   readonly pipelineState = signal<PipelineState | null>(null);
+  /** A click on a stepper step: the PostgreSQL panel opens on that tab. `n` makes repeat clicks on the same tab count. */
+  readonly pgTabRequest = signal<{ tab: 'connection' | 'compare' | 'mapping' | 'load' | 'validate'; n: number } | null>(null);
 
   constructor() {
     // Update stage from Socket.IO events (live push while the page stays open).
@@ -47,6 +49,11 @@ export class PipelineService {
     this.socket.resync$
       .pipe(takeUntilDestroyed())
       .subscribe(() => this._fetchState(this.dashboardSvc.sessionId()));
+  }
+
+  /** Re-read the stage from the backend (it is derived from the PostgreSQL panel's progress). */
+  refresh(): void {
+    this._fetchState(this.dashboardSvc.sessionId());
   }
 
   private _fetchState(sessionId: string | null): void {

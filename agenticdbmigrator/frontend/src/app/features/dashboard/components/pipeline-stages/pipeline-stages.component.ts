@@ -7,6 +7,7 @@ import {
   effect,
 } from '@angular/core';
 import { PipelineService } from '../../../../core/services/pipeline.service';
+import { DestinationService } from '../../../../core/services/destination.service';
 import { PipelineStage } from '../../../../shared/models/pipeline-state.model';
 
 const STAGES: PipelineStage[] = [
@@ -15,9 +16,14 @@ const STAGES: PipelineStage[] = [
   'PROPOSE', 'REVIEW', 'APPROVE', 'MIGRATE', 'VALIDATE', 'COMPLETE',
 ];
 
+// PostgreSQL copies table to table: no Code Insight / Clarify / aggregate stages.
+const PG_STAGES: PipelineStage[] = ['CONNECT', 'ANALYZE', 'COMPARE', 'MAP', 'REVIEW', 'APPROVE', 'MIGRATE', 'VALIDATE', 'COMPLETE'];
+
 const STAGE_LABELS: Record<PipelineStage, string> = {
   CONNECT:              'Connect',
   ANALYZE:              'Analyze',
+  COMPARE:              'Compare',
+  MAP:                  'Map',
   CODE_INSIGHT:           'Code Insight',
   CODE_INSIGHT_REVIEW:    'Code Insight',
   CODE_INSIGHT_REVIEWED:  'Code Insight',
@@ -33,6 +39,16 @@ const STAGE_LABELS: Record<PipelineStage, string> = {
   COMPLETE:             'Complete',
 };
 
+// Same wording as the tabs of the PostgreSQL panel (Connection, Compare schemas, Mapping review, Load data).
+const PG_LABELS: Record<PipelineStage, string> = {
+  ...STAGE_LABELS,
+  ANALYZE: 'Read source',
+  COMPARE: 'Compare schemas',
+  MAP: 'Map tables',
+  REVIEW: 'Review mapping',
+  MIGRATE: 'Load data',
+};
+
 @Component({
   selector: 'app-pipeline-stages',
   templateUrl: './pipeline-stages.component.html',
@@ -42,9 +58,12 @@ const STAGE_LABELS: Record<PipelineStage, string> = {
 })
 export class PipelineStagesComponent {
   private pipelineSvc = inject(PipelineService);
+  readonly destination = inject(DestinationService);
 
-  readonly stages = STAGES;
-  readonly stageLabels = STAGE_LABELS;
+  readonly stages = computed(() => (this.destination.engine() === 'postgresql' ? PG_STAGES : STAGES));
+  get stageLabels(): Record<PipelineStage, string> {
+    return this.destination.engine() === 'postgresql' ? PG_LABELS : STAGE_LABELS;
+  }
   readonly currentStage = this.pipelineSvc.currentStage;
 
   readonly liveAnnouncement = signal('');
@@ -55,7 +74,7 @@ export class PipelineStagesComponent {
   constructor() {
     effect(() => {
       const stage = this.currentStage();
-      this.liveAnnouncement.set(`Pipeline advanced to ${STAGE_LABELS[stage]} stage.`);
+      this.liveAnnouncement.set(`Pipeline advanced to ${this.stageLabels[stage]} stage.`);
     });
   }
 
@@ -68,18 +87,34 @@ export class PipelineStagesComponent {
 
   readonly currentStageIndex = computed(() => {
     const normalized = this._normalizeStage(this.currentStage());
-    return STAGES.indexOf(normalized);
+    return this.stages().indexOf(normalized);
   });
 
   stageStatus(stage: PipelineStage): 'active' | 'completed' | 'pending' {
     const currentIdx = this.currentStageIndex();
-    const stageIdx = STAGES.indexOf(stage);
+    const stageIdx = this.stages().indexOf(stage);
     if (stageIdx === currentIdx) return 'active';
     if (stageIdx < currentIdx) return 'completed';
     return 'pending';
   }
 
+  // Steps of a PostgreSQL migration and the panel tab each one is worked in.
+  private static readonly PG_TAB: Partial<Record<PipelineStage, 'connection' | 'compare' | 'mapping' | 'load' | 'validate'>> = {
+    CONNECT: 'connection', ANALYZE: 'connection', COMPARE: 'compare', MAP: 'mapping', REVIEW: 'mapping',
+    APPROVE: 'mapping', MIGRATE: 'load', VALIDATE: 'validate', COMPLETE: 'validate',
+  };
+
+  canOpen(stage: PipelineStage): boolean {
+    if (this.destination.engine() === 'postgresql') return this.stageStatus(stage) !== 'pending' && !!PipelineStagesComponent.PG_TAB[stage];
+    return this.stageStatus(stage) === 'completed';
+  }
+
   onStageClick(stage: PipelineStage): void {
+    const tab = PipelineStagesComponent.PG_TAB[stage];
+    if (this.destination.engine() === 'postgresql' && tab && this.canOpen(stage)) {
+      this.pipelineSvc.pgTabRequest.update((r) => ({ tab, n: (r?.n ?? 0) + 1 }));
+      return;
+    }
     if (this.stageStatus(stage) !== 'completed') return;
     this.selectedSummaryStage.set(stage);
     this.summarySheetOpen.set(true);

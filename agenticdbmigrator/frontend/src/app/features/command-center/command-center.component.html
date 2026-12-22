@@ -6,6 +6,7 @@
     <div class="cc-header__left">
       <a routerLink="/portfolio" class="cc-back-link"><i class="ph ph-arrow-left"></i> Back to Portfolio</a>
       <h2 class="cc-title">Project Command Center</h2>
+      @if (migration.name()) { <p class="cc-migration">Migration: <strong>{{ migration.name() }}</strong></p> }
       <p class="cc-subtitle">
         @if (currentStage() === 'CONNECT') {
           Connecting to SQL Server and extracting schema...
@@ -17,6 +18,7 @@
       </p>
     </div>
     <div class="cc-header__center">
+      @if (dest.engine() !== 'postgresql') {
       <div
         class="cc-header-card"
         [class.cc-header-card--confidence-high]="confidenceTier() === 'high'"
@@ -35,6 +37,7 @@
           <span class="cc-header-card__label">⚡ Action Needed</span>
           <span class="cc-header-card__value cc-header-card__value--sm">{{ title }}</span>
         </button>
+      }
       }
     </div>
     <div class="cc-header__right">
@@ -61,6 +64,7 @@
   }
 
   <!-- What's the state of my data + what needs me, side by side: 3 columns grid, 1 column errors -->
+  @if (dest.engine() !== 'postgresql') {
   <div class="dashboard-grid">
     <div class="dashboard-panel dashboard-panel--grid">
       <div class="dashboard-panel-header">Table Status Grid</div>
@@ -88,8 +92,11 @@
       </div>
     </div>
   </div>
+  }
 
-  <app-progress-summary />
+  @if (dest.engine() !== 'postgresql') {
+    <app-progress-summary />
+  }
 </div>
 
 <!-- ER Diagram: on-demand reference, not permanent real estate -->

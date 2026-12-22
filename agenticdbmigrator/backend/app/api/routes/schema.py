@@ -14,6 +14,8 @@ from app.repositories.schema_graph import SchemaGraphRepository
 from app.services import connection_config
 from app.services.er_diagram import build_d3_graph, export_html, export_png, export_svg
 
+from app.services import project_config
+
 router = APIRouter(prefix="/api/schema", tags=["Schema"])
 
 
@@ -29,6 +31,8 @@ class AnalyzeRequest(BaseModel):
 @router.post("/analyze", status_code=202)
 async def analyze_schema(request: AnalyzeRequest | None = None) -> dict:
     """Start schema analysis in background; return session_id immediately."""
+    # A migration reads its own source, not the Settings page or whichever migration the browser last had open.
+    project_config.activate(request.project_id if request else None)
     cfg = connection_config.get_sqlserver_config()
     if (
         not cfg.host
@@ -59,6 +63,9 @@ async def analyze_schema(request: AnalyzeRequest | None = None) -> dict:
             )
             project_id = project.id
             await db.commit()
+        if project_config.load(project_id) is None:
+            project_config.freeze(project_id)
+        project_config.activate(project_id)
 
     # Create the durable MigrationRun so every migration (not just scan-converted ones) has
     # a reservoir the stage nodes can write to. (Epic 13 Story 13.4; best-effort.)

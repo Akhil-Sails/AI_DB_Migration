@@ -5,7 +5,7 @@
     <div class="vr__empty" role="status">{{ error() }}</div>
   } @else if (report(); as report) {
     <!-- Migration summary strip -->
-    @if (migrationSummary(); as summary) {
+    @if (dest.engine() !== 'postgresql' && migrationSummary(); as summary) {
       <div class="vr__migration-summary">
         <span>{{ summary.tablesComplete }} of {{ summary.tablesTotal }} tables complete</span>
         <span>·</span>
@@ -22,7 +22,7 @@
       >
         {{ report.overallPass ? '✓ All Passed' : '✗ ' + report.indexesFailed + ' Failed' }}
       </span>
-      <span class="vr__stat">{{ report.totalIndexes }} indexes · {{ report.totalRowsValidated }} rows</span>
+      <span class="vr__stat">{{ report.totalIndexes }} {{ dest.engine() === 'postgresql' ? 'tables' : 'indexes' }} · {{ report.totalRowsValidated }} rows</span>
       <span class="vr__stat">Spot-check sample size: {{ report.spotCheckSampleSize }}</span>
 
       <div class="vr__exports">
@@ -34,7 +34,7 @@
 
     <!-- Per-index accordion -->
     @if (report.results.length === 0) {
-      <div class="vr__empty" role="status">No indexes were validated.</div>
+      <div class="vr__empty" role="status">No {{ dest.engine() === 'postgresql' ? 'tables' : 'indexes' }} were validated.</div>
     } @else {
       <cdk-accordion class="vr__accordion">
         @for (result of report.results; track result.indexName) {

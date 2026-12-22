@@ -1,6 +1,16 @@
 from app.agents.state import PipelineState
 
 
+async def _target_engine(session_id: str) -> str:
+    """'postgresql' or 'elasticsearch'; never raises, so a lookup problem cannot stop an analysis."""
+    from app.services.pipeline_stage import is_pg_target
+
+    try:
+        return "postgresql" if await is_pg_target(session_id) else "elasticsearch"
+    except Exception:
+        return "elasticsearch"
+
+
 async def analyze_node(state: PipelineState) -> dict:
     """ANALYZE LangGraph node — extracts schema, writes the schema graph to Neo4j."""
     # Imports deferred to call-time so tests can patch them easily
@@ -15,6 +25,7 @@ async def analyze_node(state: PipelineState) -> dict:
     )
 
     session_id = state["session_id"]
+    target_engine = await _target_engine(session_id)
 
     # Reservoir resume (13.4): if this run already reflected the schema, reuse it instead of
     # re-running the (slow) SQL reflection. Only fires on a genuine re-entry/retry of the
@@ -25,6 +36,7 @@ async def analyze_node(state: PipelineState) -> dict:
             "schema_metadata": cached,
             "schema_graph_ready": True,
             "current_stage": "ANALYZE",
+            "target_engine": target_engine,
         }
 
     schema_graph_repo = SchemaGraphRepository(get_graph_driver())
@@ -41,4 +53,5 @@ async def analyze_node(state: PipelineState) -> dict:
         "schema_metadata": schema_metadata,
         "schema_graph_ready": True,
         "current_stage": "ANALYZE",
+        "target_engine": target_engine,
     }

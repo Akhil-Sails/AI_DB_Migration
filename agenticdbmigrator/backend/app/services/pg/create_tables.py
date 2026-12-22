@@ -20,6 +20,20 @@ def _run_ddl(cfg: PgConfig, script: str) -> None:
         pg.execute(script)
 
 
+def ensure_generated_tables(m: PgMapping, source: list[TableMetadata], cfg: PgConfig,
+                            run_ddl: Callable[[PgConfig, str], None] = _run_ddl,
+                            read: Callable[[PgConfig], list[TableMetadata]] = schema_reader.read_destination) -> int:
+    """Empty destination (no predefined schema): create every approved table from the source before the first copy."""
+    if m.destination_schema_exists:
+        return 0
+    existing = {t.name for t in read(cfg)}
+    src = {t.name: t for t in source}
+    picks = [src[t.source] for t in m.tables if t.status == "approved" and t.dest and t.dest not in existing and t.source in src]
+    if picks:
+        run_ddl(cfg, ddl.generate_ddl(picks, cfg.schema_name))
+    return len(picks)
+
+
 def create_missing_tables(
     m: PgMapping, source: list[TableMetadata], names: list[str], cfg: PgConfig,
     run_ddl: Callable[[PgConfig, str], None] = _run_ddl,

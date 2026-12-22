@@ -1,6 +1,8 @@
 export type PipelineStage =
   | 'CONNECT'
   | 'ANALYZE'
+  | 'COMPARE'
+  | 'MAP'
   | 'CODE_INSIGHT'
   | 'CODE_INSIGHT_REVIEW'
   | 'CODE_INSIGHT_REVIEWED'

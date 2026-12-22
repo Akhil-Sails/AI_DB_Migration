@@ -1,7 +1,7 @@
 @if (visible()) {
   <div class="progress-summary">
     <!-- NEW RISK REPORT SECTION -->
-    @if (!migrationComplete() && riskReport(); as reports) {
+    @if (dest.engine() !== 'postgresql' && !migrationComplete() && riskReport(); as reports) {
       <div class="risk-report-section" style="margin-bottom: 1.5rem;">
         <h3 class="risk-report-title"><i class="ph ph-warning-circle"></i> Pre-migration Risk Report</h3>
         
@@ -20,7 +20,7 @@
           }
         </div>
       </div>
-    } @else if (loadingRiskReport() && !migrationComplete()) {
+    } @else if (dest.engine() !== 'postgresql' && loadingRiskReport() && !migrationComplete()) {
       <div class="risk-report-section" style="margin-bottom: 1.5rem;">
         <h3 class="risk-report-title"><i class="ph ph-warning-circle"></i> Pre-migration Risk Report</h3>
         <div class="risk-report-loading">

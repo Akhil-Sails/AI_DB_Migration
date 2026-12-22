@@ -40,7 +40,7 @@ def test_unknown_and_rowversion_are_lossy():
 @pytest.mark.parametrize("src,dst,level", [
     ("money", "numeric(19,4)", "exact"), ("varchar(200)", "character varying(100)", "lossy"),
     ("varchar(50)", "character varying(200)", "compatible"), ("int", "bigint", "compatible"),
-    ("int", "uuid", "incompatible"), ("int", "text", "compatible"), ("decimal(18,4)", "numeric(10,2)", "lossy"),
+    ("int", "uuid", "lossy"), ("int", "bytea", "incompatible"), ("int", "text", "compatible"), ("decimal(18,4)", "numeric(10,2)", "lossy"),
 ])
 def test_compare_types(src, dst, level):
     assert compare_types(src, dst)[0] == level

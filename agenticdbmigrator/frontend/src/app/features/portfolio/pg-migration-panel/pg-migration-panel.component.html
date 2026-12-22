@@ -11,8 +11,76 @@
         <button [class.on]="tab() === 'connection'" (click)="tab.set('connection')">1 · Connection</button>
         <button [class.on]="tab() === 'compare'" (click)="tab.set('compare')">2 · Compare schemas</button>
         <button [class.on]="tab() === 'mapping'" (click)="tab.set('mapping')">3 · Mapping review</button>
+        <button [class.on]="tab() === 'load'" (click)="tab.set('load'); pollCopy()">4 · Load data</button>
+        <button [class.on]="tab() === 'validate'" (click)="tab.set('validate'); pollValidate()">5 · Validate</button>
       </nav>
       @if (error()) { <div class="err">{{ error() }}</div> }
+
+      @if (tab() === 'validate') {
+        <div class="row">
+          <button class="b" [disabled]="busy() || val()?.running || copy()?.running || !hasSession() || !approved()" [title]="approved() ? '' : 'Approve the mapping first (3 · Mapping review)'" (click)="startValidate()">Start validation</button>
+          <span class="muted">Compares the row count of every approved table in SQL Server with PostgreSQL. Review the Load data tab first: a table that did not load shows here as a mismatch.</span>
+        </div>
+        @if (copy()?.running) { <div class="warn">A copy is still running; wait for it to finish.</div> }
+        @if (val()?.error) { <div class="err">{{ val()?.error }}</div> }
+        @if (valList().length) {
+          @if (!val()?.running) {
+            @if (val()?.passed) { <div class="card">All {{ valCount('match') }} tables match. The run is complete.</div> }
+            @else { <div class="card bad">{{ valList().length - valCount('match') }} of {{ valList().length }} tables do not match. Fix the load and validate again.</div> }
+          } @else { <p class="muted">Validating… {{ valCount('match') + valCount('mismatch') + valCount('error') }} of {{ valList().length }} checked</p> }
+          <div class="row">
+            <select [(ngModel)]="valFilter">
+              <option value="all">All</option><option value="problems">Problems only</option><option value="mismatch">Mismatch</option>
+              <option value="error">Error</option><option value="match">Match</option>
+            </select>
+            <span class="muted">Showing {{ valShown().length }} of {{ valList().length }}</span>
+          </div>
+          <table class="pg-grid striped">
+            <thead><tr><th>Table</th><th>SQL Server rows</th><th>PostgreSQL rows</th><th>Result</th></tr></thead>
+            <tbody>
+              @for (t of valShown(); track t.name) {
+                <tr><td>{{ t.name }}</td><td>{{ t.source ?? '' }}</td><td>{{ t.dest ?? '' }}</td>
+                  <td>{{ t.status }} @if (t.error) { <span class="bad">{{ t.error }}</span> }</td></tr>
+              }
+            </tbody>
+          </table>
+        } @else { <p class="muted">Validation has not been run yet.</p> }
+      }
+
+      @if (tab() === 'load') {
+        <div class="row">
+          <button class="b" [disabled]="busy() || copy()?.running || !approved()" [title]="approved() ? '' : 'Approve the mapping first (3 · Mapping review)'" (click)="copyRows()">Copy rows</button>
+          <label class="inline"><input type="checkbox" [(ngModel)]="copyTruncate" /> empty destination tables first</label>
+          <span class="muted">Source NULL stays NULL. Where the destination column is NOT NULL, a stand-in is used and listed below.</span>
+        </div>
+        @if (copy()?.error) { <div class="err">{{ copy()?.error }}</div> }
+        @if (copyAlerts()) { <div class="warn">{{ copyAlerts() }} column(s) were filled with stand-in values; check them below.</div> }
+        @if (copyList().length) {
+          <div class="row">
+            <select [(ngModel)]="copyFilter">
+              <option value="all">All statuses</option><option value="failed">Failed</option><option value="alerts">With alerts</option>
+              <option value="done">Done</option><option value="running">Running</option><option value="pending">Pending</option>
+            </select>
+            <input type="search" placeholder="Search table…" [(ngModel)]="copyQuery" />
+            <span class="muted">Showing {{ copyShown().length }} of {{ copyList().length }}</span>
+          </div>
+          <table class="pg-grid striped">
+            <thead><tr><th>Table</th><th>Status</th><th>Rows</th><th>Notes</th></tr></thead>
+            <tbody>
+              @for (t of copyShown(); track t.name) {
+                <tr>
+                  <td>{{ t.name }}</td><td>{{ t.status }}</td><td>{{ t.rows ?? '' }}</td>
+                  <td>
+                    @if (t.error) { <span class="bad">{{ t.error }}</span> }
+                    @if (t.skipped) { <span class="muted">{{ t.skipped }}</span> }
+                    @for (a of t.alerts ?? []; track a.column) { <div>⚠ <b>{{ a.column }}</b>: {{ a.rows }} row(s) got {{ a.used }} ({{ a.why }})</div> }
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        } @else { <p class="muted">Nothing copied yet.</p> }
+      }
 
       @if (tab() === 'connection') {
         <p class="muted">Source and destination connections are configured in Settings. Choose <b>PostgreSQL</b> under <b>Destination DB</b>.</p>
@@ -30,7 +98,7 @@
               <b>Connected</b> · PostgreSQL {{ r.version }} @if (!r.version_ok) { <span class="warn">(18.x required)</span> }
               <div>Extensions installed: {{ r.installed_extensions.join(', ') || 'none' }}</div>
               @if (r.missing_extensions.length) { <div class="warn">Missing: {{ r.missing_extensions.join(', ') }}</div> }
-            } @else { <b>Failed</b> · {{ r.error }} }
+            } @else { <b>Failed</b> · {{ r.message || r.error }} }
           </div>
         }
       }
@@ -72,6 +140,26 @@
               <span class="chip">{{ k.replaceAll('_', ' ') }}: <b>{{ m.summary[k] }}</b></span>
             }
           </div>
+          @if (m.summary['ready']) {
+            <div class="card" [class.bad]="blocking().length">
+              @if (stage() === 'MIGRATE' || stage() === 'VALIDATE' || stage() === 'COMPLETE') {
+                <b>Mapping approved.</b> Open <b>4 · Load data</b> and click Copy rows. Changing any table decision undoes the approval.
+              } @else {
+                <b>Every table is decided.</b> Approve the mapping to enable the migration.
+                <button class="b primary" (click)="approveMapping()" [disabled]="busy()">Approve mapping</button>
+              }
+              @if (blocking().length) {
+                <div class="warn">{{ blocking().length }} table(s) are likely to fail loading, so the mapping was not approved:</div>
+                <ul class="blocking">
+                  @for (b of blocking(); track b.source) { <li><b>{{ b.source }}</b> — {{ b.reasons.join('; ') }}</li> }
+                </ul>
+                <div class="muted">Exclude them, fix their column mapping, or approve anyway.</div>
+                <button class="b" (click)="approveAnyway()" [disabled]="busy()">Approve anyway</button>
+              }
+            </div>
+          } @else {
+            <div class="muted">{{ m.summary['proposed'] }} proposed, {{ m.summary['unmapped'] }} unmapped — approve or exclude every table to continue to Approve.</div>
+          }
           <div class="row">
             <label class="inline">Show
               <select [(ngModel)]="filter">
@@ -86,11 +174,29 @@
               <button class="b" [disabled]="busy()" (click)="createTables(unmatched())" title="CREATE TABLE in the destination for every shown table that has no destination, then map it">Create new tables for the {{ unmatched().length }} unmatched shown</button>
             }
           </div>
+          <div class="row bulk">
+            <label class="inline">Select
+              <select #q (change)="quickSelect(q.value); q.value = ''">
+                <option value="">quick select…</option>
+                <option value="all">all shown ({{ shown().length }})</option>
+                <option value="exact">proposed exact matches</option>
+                <option value="backup">backup-like tables</option>
+                <option value="nodest">without destination</option>
+                <option value="attention">with warnings ⚠</option>
+              </select></label>
+            <span class="muted">{{ selected().size }} selected</span>
+            <label class="inline" title="List only the selected rows"><input type="checkbox" [(ngModel)]="onlySel" [disabled]="!selected().size" /> show selected only</label>
+            <button class="b sm" [disabled]="busy() || !selected().size" (click)="bulk('approve')">Approve selected</button>
+            <button class="b sm" [disabled]="busy() || !selected().size" (click)="bulk('exclude')">Exclude selected</button>
+            <button class="b sm" [disabled]="busy() || !selected().size" (click)="bulk('include')" title="Undo exclude">Include selected</button>
+            <button class="b sm" [disabled]="!selected().size" (click)="clearSel()">Clear</button>
+          </div>
           <table class="pg-grid">
-            <tr><th>Source</th><th>Destination</th><th>Match</th><th>Status</th><th></th></tr>
-            @if (!shown().length) { <tr><td colspan="5" class="muted">No tables with status “{{ filter }}”. <a class="lnk" (click)="filter = 'all'">Show all</a></td></tr> }
+            <tr><th class="chk"><input type="checkbox" [checked]="allShownSelected()" (change)="toggleAll()" aria-label="Select all shown tables" /></th><th>Source</th><th>Destination</th><th>Match</th><th>Status</th><th></th></tr>
+            @if (!shown().length) { <tr><td colspan="6" class="muted">No tables with status “{{ filter }}”. <a class="lnk" (click)="filter = 'all'">Show all</a></td></tr> }
             @for (t of shown(); track t.source) {
-              <tr [class.dim]="t.status === 'excluded'">
+              <tr [class.dim]="t.status === 'excluded'" [class.sel]="isSel(t)">
+                <td class="chk"><input type="checkbox" [checked]="isSel(t)" (change)="toggleSel(t)" [attr.aria-label]="'Select ' + t.source" /></td>
                 <td><a (click)="toggle(t)" class="lnk">{{ expanded() === t.source ? '▾' : '▸' }} {{ t.source }}</a>
                   @if (issues(t).length) { <span class="warn" role="img" [title]="issues(t).join('. ')" [attr.aria-label]="'Warning: ' + issues(t).join('. ')">⚠</span> }
                   @if (t.looks_like_backup) { <span class="tag">backup-like</span> } @if (!t.source_has_pk) { <span class="tag">no PK</span> }</td>
@@ -111,7 +217,7 @@
                 </td>
               </tr>
               @if (expanded() === t.source) {
-                <tr class="detail"><td colspan="5">
+                <tr class="detail"><td colspan="6">
                   @if (t.dest_required_unmapped.length) { <div class="warn">NOT NULL destination columns with no source: {{ t.dest_required_unmapped.join(', ') }}</div> }
                   @if (t.reason) { <div class="muted">{{ t.reason }}</div> }
                   <table class="pg-grid inner">

@@ -139,7 +139,7 @@ async def _run_pg_migration(session_id: str) -> None:
     await _validate_pg(session_id, tables, room)
 
 
-async def _validate_pg(session_id: str, tables: dict, room: str) -> None:
+async def _validate_pg(session_id: str, tables: dict, room: str, counts: dict | None = None) -> None:
     """VALIDATE + COMPLETE for PostgreSQL: report the per-table row counts the copy already verified.
 
     shortcut: no spot-check of sample rows (spot_check_* = 0) — counts only; add a source-vs-destination
@@ -153,21 +153,27 @@ async def _validate_pg(session_id: str, tables: dict, room: str) -> None:
     from app.repositories.validation_reports import ValidationReportRepository
 
     await emit_stage_changed(sio, room, stage="VALIDATE", previous_stage="MIGRATE")
+    # `counts` = real source/destination counts from the Validate step; without them the copy's own verified counts.
+    pairs = counts or {name: (st.get("rows", 0), st.get("rows", 0)) for name, st in tables.items()}
     # index_name / es_doc_count are the report's Elasticsearch-era field names: here table / destination rows.
     results = [
         IndexValidationResult(
-            index_name=name, source_tables=[name], sql_row_count=st.get("rows", 0),
-            es_doc_count=st.get("rows", 0), count_match=True,
-            spot_check_total=0, spot_check_passed=0, spot_check_failed=0, discrepancies=[])
-        for name, st in tables.items()
+            index_name=name, source_tables=[name], sql_row_count=src, es_doc_count=dst, count_match=src == dst,
+            spot_check_total=0, spot_check_passed=0, spot_check_failed=0,
+            discrepancies=[] if src == dst else [f"source has {src} rows, destination has {dst}"])
+        for name, (src, dst) in pairs.items()
     ]
+    passed = all(r.count_match for r in results)
     report = ValidationReport(
-        session_id=session_id, generated_at=datetime.now(UTC), overall_pass=True,
-        total_indexes=len(results), indexes_passed=len(results), indexes_failed=0,
+        session_id=session_id, generated_at=datetime.now(UTC), overall_pass=passed,
+        total_indexes=len(results), indexes_passed=sum(r.count_match for r in results),
+        indexes_failed=sum(not r.count_match for r in results),
         total_rows_validated=sum(r.sql_row_count for r in results), spot_check_sample_size=0, results=results)
     async with async_session_factory() as db_session:
         await ValidationReportRepository(db_session).upsert(report)
         await db_session.commit()
+    if not passed:  # stay on Validate: the person fixes the load and validates again
+        return
     await _mark_run_terminal(session_id, overall_pass=True)
     await mark_session_complete(session_id)
     await emit_stage_changed(sio, room, stage="COMPLETE", previous_stage="VALIDATE")
@@ -176,6 +182,9 @@ async def _validate_pg(session_id: str, tables: dict, room: str) -> None:
 async def _run_migration_background(session_id: str) -> None:
     room = f"session:{session_id}"
     try:
+        from app.api.scope import activate_for_session
+
+        await activate_for_session(session_id)  # not the settings of whichever request or migration started this task
         if await _is_pg_target(session_id):
             await _run_pg_migration(session_id)
             return
@@ -365,6 +374,8 @@ async def _start_migration(body: MigrationActionRequest, db_session: AsyncSessio
                 status_code=409,
                 detail="PostgreSQL table mapping is not ready: approve or exclude every table in the PostgreSQL panel on the migration dashboard",
             )
+        if not mapping_store.is_approved(pg_map, get_pg_config().key):
+            raise HTTPException(status_code=409, detail="PostgreSQL mapping is not approved yet: use the Approve step in the PostgreSQL panel")
         import asyncio
 
         from app.services.pg import schema_reader

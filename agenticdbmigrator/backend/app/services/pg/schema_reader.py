@@ -5,6 +5,13 @@ from sqlalchemy import create_engine, inspect, text
 from app.models.schemas import ColumnMetadata, TableMetadata
 from app.services.pg.config import PgConfig
 
+
+class PgColumn(ColumnMetadata):
+    """A destination column; `has_default` = it fills itself (DEFAULT, identity, generated), so it needs no source value."""
+
+    has_default: bool = False
+
+
 # Platform-managed bookkeeping tables are not migration targets.
 _IGNORED = {"__EFMigrationsHistory"}
 
@@ -30,10 +37,11 @@ def read_destination(cfg: PgConfig) -> list[TableMetadata]:
                 for col, ref in zip(fk["constrained_columns"], fk["referred_columns"]):
                     fks[col] = (fk["referred_table"], ref)
             cols = [
-                ColumnMetadata(
+                PgColumn(
                     name=c["name"],
                     data_type=c["type"].compile(engine.dialect).lower(),
                     nullable=bool(c["nullable"]),
+                    has_default=c.get("default") is not None or bool(c.get("identity")) or bool(c.get("computed")),
                     is_primary_key=c["name"] in pk,
                     is_foreign_key=c["name"] in fks,
                     references_table=fks.get(c["name"], (None, None))[0],
