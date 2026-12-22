@@ -376,6 +376,10 @@ async def _start_migration(body: MigrationActionRequest, db_session: AsyncSessio
             )
         if not mapping_store.is_approved(pg_map, get_pg_config().key):
             raise HTTPException(status_code=409, detail="PostgreSQL mapping is not approved yet: use the Approve step in the PostgreSQL panel")
+        from app.services.pg import pii
+
+        if not pii.is_approved(pg_map):
+            raise HTTPException(status_code=409, detail="PII protection is not approved yet: review it in the PII protection tab of the PostgreSQL panel")
         import asyncio
 
         from app.services.pg import schema_reader

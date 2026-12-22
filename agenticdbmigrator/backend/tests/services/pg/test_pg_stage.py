@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from app.api.routes.pg_migration import FinalizeRequest, finalize_mapping
+from app.api.routes.pg_migration import FinalizeRequest, PiiApprove, approve_pii, finalize_mapping
 from app.services.pg import mapping_store
 from app.services.pg.config import PgConfig, set_pg_config
 from app.services.pg.mapping import ColumnMapping, PgMapping, TableMapping
@@ -76,6 +76,8 @@ async def test_approve_is_refused_while_a_table_would_fail_and_allowed_when_acce
 
     status, body = await _finalize(accept=True)
     assert status == 200 and body["data"]["warnings_accepted"] == 1
+    assert pg_stage() == "APPROVE"  # the PII review still has to be approved
+    assert (await approve_pii(PiiApprove())).status_code == 200
     assert pg_stage() == "MIGRATE"
 
 
@@ -85,12 +87,42 @@ async def test_an_edit_after_approval_undoes_it() -> None:
     mapping_store.mark("proposed", cfg.key)
     m = _mapping(_table("A"))
     mapping_store.save_mapping(m)
-    assert (await _finalize())[0] == 200 and pg_stage() == "MIGRATE"
+    assert (await _finalize())[0] == 200 and (await approve_pii(PiiApprove())).status_code == 200 and pg_stage() == "MIGRATE"
     m.tables[0].status = "excluded"
     mapping_store.save_mapping(m)
     assert pg_stage() == "APPROVE"
 
 
 async def test_approve_is_refused_while_a_table_is_undecided() -> None:
+    mapping_store.mark("proposed", PgConfig(host="h", database="d").key)
     mapping_store.save_mapping(_mapping(_table("A", status="proposed")))
     assert (await _finalize())[0] == 409
+
+
+async def test_approve_is_refused_when_every_table_is_excluded() -> None:
+    mapping_store.mark("proposed", PgConfig(host="h", database="d").key)
+    mapping_store.save_mapping(_mapping(_table("A", status="excluded")))
+    status, body = await _finalize()
+    assert status == 409 and "excluded" in body["error"]
+
+
+async def test_copy_and_validate_results_belong_to_their_destination() -> None:
+    from app.api.routes import pg_migration as r
+
+    r._copy_state.update(running=False, tables={"A": {"status": "done"}}, key=PgConfig(host="h", database="d").key)
+    assert json.loads((await r.copy_status()).body)["data"]["tables"] == {"A": {"status": "done"}}
+    set_pg_config(PgConfig(host="h", database="another"))  # a new migration
+    assert json.loads((await r.copy_status()).body)["data"]["tables"] == {}
+    assert json.loads((await r.validate_status()).body)["data"]["tables"] == {}
+
+
+def test_tables_are_not_created_under_another_naming_than_the_mapping() -> None:
+    from app.services.pg.create_tables import ensure_generated_tables
+    from app.models.schemas import TableMetadata
+
+    m = PgMapping(destination_schema_exists=False, tables=[_table("order_items")], source_columns={}, dest_columns={})
+    m.tables[0].dest = "order_items"
+    src = [TableMetadata(name="order_items", estimated_row_count=0, columns=[], indexes=[])]
+    cfg = PgConfig(host="h", database="d", naming="camel")
+    with pytest.raises(ValueError, match="propose the mapping again"):
+        ensure_generated_tables(m, src, cfg, run_ddl=lambda c, s: None, read=lambda c: [])

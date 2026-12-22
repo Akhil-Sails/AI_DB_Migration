@@ -11,10 +11,150 @@
         <button [class.on]="tab() === 'connection'" (click)="tab.set('connection')">1 · Connection</button>
         <button [class.on]="tab() === 'compare'" (click)="tab.set('compare')">2 · Compare schemas</button>
         <button [class.on]="tab() === 'mapping'" (click)="tab.set('mapping')">3 · Mapping review</button>
-        <button [class.on]="tab() === 'load'" (click)="tab.set('load'); pollCopy()">4 · Load data</button>
-        <button [class.on]="tab() === 'validate'" (click)="tab.set('validate'); pollValidate()">5 · Validate</button>
+        <button [class.on]="tab() === 'pii'" (click)="tab.set('pii'); loadPii()">4 · PII protection @if (pii(); as p) { <span class="dot" [class.ok]="p.approved" [class.todo]="!p.approved"></span> }</button>
+        <button [class.on]="tab() === 'load'" (click)="tab.set('load'); pollCopy()">5 · Load data</button>
+        <button [class.on]="tab() === 'validate'" (click)="tab.set('validate'); pollValidate()">6 · Validate</button>
       </nav>
       @if (error()) { <div class="err">{{ error() }}</div> }
+
+      @if (tab() === 'pii') {
+        @if (pii(); as p) {
+          <p class="muted">Columns whose names look like personal data were found automatically. Correct anything that is wrong, choose how each PII column is protected while it is copied, then approve. <b>The data cannot be loaded until you approve.</b> Only column names are read here, never the data.</p>
+          @if (!p.mapping_approved) { <div class="warn">The mapping is not approved yet (or was changed after you approved it), so PII protection cannot be approved. <button class="b" (click)="tab.set('mapping')">Go to Mapping review</button> and click <b>Approve mapping</b>, then come back here.</div> }
+          @if (p.mapping_approved && !p.approved && !p.summary['pii']) { <div class="warn">No column is marked as PII. If that is right, click <b>Approve PII protection</b> below to confirm that nothing needs protecting; this step cannot be skipped.</div> }
+          <div class="card" [class.bad]="!p.approved">
+            <b>{{ p.approved ? 'PII protection approved' : 'PII protection not approved yet' }}</b> —
+            {{ p.summary['pii'] }} PII column(s) of {{ p.summary['columns'] }} mapped ({{ p.summary['detected'] }} found automatically),
+            {{ p.summary['protected'] }} protected, {{ p.summary['unprotected'] }} kept as they are.
+            @if (p.summary['invalid']) { <span class="bad">{{ p.summary['invalid'] }} have a method that no longer fits the destination column.</span> }
+          </div>
+          @if (piiKeyNote()) { <div class="warn">A local key file was created in the backend folder (<code>.agenticdbmigrator</code>). Back it up: without it, encrypted or hashed values cannot be reproduced or read back. It is not committed to git.</div> }
+          @if (piiKeyed().length) {
+            <div class="row cfgs">
+              @for (m of piiKeyed(); track m) {
+                @let d = draft[m];
+                <div class="card cfg">
+                  <b>{{ m === 'hash' ? 'Hashing' : 'Encryption' }} settings</b>
+                  <label>Algorithm
+                    <select [(ngModel)]="d.algorithm">@for (a of keys(piiAlgos(m)); track a) { <option [value]="a">{{ piiAlgos(m)[a] }}</option> }</select>
+                  </label>
+                  @if (m === 'encrypt' && d.algorithm === 'aes-256-gcm') {
+                    <label>Nonce / IV
+                      <select [(ngModel)]="d.nonce">@for (n of keys(p.options.nonce_modes); track n) { <option [value]="n">{{ p.options.nonce_modes[n] }}</option> }</select>
+                    </label>
+                  }
+                  @if (m === 'encrypt' && d.algorithm === 'fernet') { <small class="muted">Fernet generates its own random IV per value.</small> }
+                  <label>Key source
+                    <select [(ngModel)]="d.key_source">@for (k of keys(p.options.key_sources); track k) { <option [value]="k">{{ p.options.key_sources[k] }}</option> }</select>
+                  </label>
+                  @switch (d.key_source) {
+                    @case ('generated') { <small class="muted">A key file is created in the backend folder when you approve; back it up.</small> }
+                    @case ('entered') {
+                      <label>{{ m === 'hash' ? (d.algorithm.startsWith('hmac') ? 'Secret key' : 'Salt') : 'Encryption key' }}
+                        <input type="password" autocomplete="new-password" [(ngModel)]="d.key" placeholder="Key or passphrase (min 12 characters)" />
+                      </label>
+                      @if (d.key_set) { <small class="muted">A key is stored (fingerprint {{ d.fingerprint }}). Leave empty to keep it.</small> }
+                    }
+                    @case ('env') { <label>Environment variable name <input type="text" [(ngModel)]="d.env" /></label> }
+                    @case ('file') { <label>Secret file path <input type="text" [(ngModel)]="d.file" /></label> }
+                    @case ('azure-keyvault') {
+                      <label>Vault URL <input type="text" [(ngModel)]="d.vault_url" placeholder="https://myvault.vault.azure.net" /></label>
+                      <label>Secret name <input type="text" [(ngModel)]="d.secret_name" /></label>
+                    }
+                  }
+                  @if (m === 'hash') {
+                    <label class="inl"><input type="checkbox" [(ngModel)]="d.per_column" /> Different key per column</label>
+                    <small class="muted">Breaks joins between columns; off by default.</small>
+                  }
+                  <div class="row">
+                    <button class="b" [disabled]="busy() || !piiDraftOk(d)" (click)="piiSaveSettings(m)">Save settings</button>
+                    @if (d.problem) { <span class="bad">{{ d.problem }}</span> }
+                    @else if (d.key_set) { <span class="muted">Key in use: fingerprint {{ d.fingerprint }}</span> }
+                    @else if (d.key_source === 'generated') { <span class="muted">Key will be created on approval</span> }
+                  </div>
+                </div>
+              }
+            </div>
+            <p class="muted">Changing the key or algorithm after approval asks for approval again.</p>
+          }
+          <div class="row">
+            <input type="search" placeholder="Search table or column…" [(ngModel)]="piiQuery" />
+            <select [(ngModel)]="piiScope" aria-label="Show">
+              <option value="pii">PII columns</option><option value="unprotected">PII kept as is</option>
+              <option value="detected">Found automatically</option><option value="all">All mapped columns</option>
+            </select>
+            <select [(ngModel)]="piiCat" aria-label="Category"><option value="">All categories</option>@for (c of p.categories; track c) { <option [value]="c">{{ c }}</option> }</select>
+            <select [(ngModel)]="piiMethod" aria-label="Method"><option value="">All methods</option>@for (m of keys(p.methods); track m) { <option [value]="m">{{ methodLabel(m) }}</option> }</select>
+            <span class="muted">Showing {{ piiShown().length }} of {{ piiMatching().length }}</span>
+          </div>
+          <ng-template #maskFields let-r="r" let-m="m">
+            <div class="mk">
+              <select (change)="maskPreset(r, $any($event.target))" aria-label="Masking preset"><option value="">Preset…</option>@for (id of keys(p.options?.mask_presets); track id) { <option [value]="id">{{ p.options.mask_presets[id].label }}</option> }</select>
+              <label>keep first <input type="number" min="0" max="20" [value]="m.keep_first" (change)="maskEdit(r, { keep_first: $any($event.target).value })" /></label>
+              <label>keep last <input type="number" min="0" max="20" [value]="m.keep_last" (change)="maskEdit(r, { keep_last: $any($event.target).value })" /></label>
+              <label>mask char <input type="text" maxlength="1" [value]="m.char" (change)="maskEdit(r, { char: $any($event.target).value })" /></label>
+              <label class="inl"><input type="checkbox" [checked]="m.keep_separators" (change)="maskEdit(r, { keep_separators: $any($event.target).checked })" /> keep separators (- . space)</label>
+              <label class="inl"><input type="checkbox" [checked]="m.keep_domain" (change)="maskEdit(r, { keep_domain: $any($event.target).checked })" /> keep email domain</label>
+              @if (r && p.options?.mask_limits?.[r.category]; as lim) { <small class="muted">At most {{ lim }} characters may be kept for this category.</small> }
+              <small class="muted">4111-1111-1111-1234 → <code>{{ maskExample(m, '4111-1111-1111-1234') }}</code>@if (m.keep_domain) { ; jane.doe&#64;example.com → <code>{{ maskExample(m, 'jane.doe@example.com') }}</code> }</small>
+            </div>
+          </ng-template>
+          @if (piiSel().size) {
+            <div class="row">
+              <b>{{ piiSel().size }} selected</b>
+              <select [(ngModel)]="bulkMethod" aria-label="Method for the selected columns"><option value="">Choose a method…</option>@for (m of bulkMethods(); track m) { <option [value]="m">{{ methodLabel(m) }}</option> }</select>
+              <button class="b" [disabled]="busy() || !bulkMethod" (click)="piiApplyBulk()">Apply method</button>
+              <button class="b" [disabled]="busy()" (click)="piiBulk({ pii: true })">Mark as PII</button>
+              <button class="b" [disabled]="busy()" (click)="piiBulk({ pii: false })">Not PII</button>
+              <button class="b" (click)="piiClear()">Clear</button>
+            </div>
+            @if (bulkMethod === 'mask') { <ng-container [ngTemplateOutlet]="maskFields" [ngTemplateOutletContext]="{ r: null, m: bulkMask }" /> }
+            @else if (bulkMethod === 'hash' || bulkMethod === 'encrypt') { <p class="muted">Uses the {{ bulkMethod === 'hash' ? 'Hashing' : 'Encryption' }} settings above.</p> }
+          }
+          <table class="pg-grid striped">
+            <thead><tr>
+              <th><input type="checkbox" [checked]="piiAllShown()" (change)="piiToggleAll()" aria-label="Select all shown" /></th>
+              <th>Table</th><th>Column</th><th>Type (SQL Server → PostgreSQL)</th><th>PII</th><th>Category</th><th>Protection</th><th>Options</th>
+            </tr></thead>
+            <tbody>
+              @for (r of piiShown(); track r.key) {
+                <tr>
+                  <td><input type="checkbox" [checked]="piiSel().has(r.key)" (change)="piiToggle(r.key)" [attr.aria-label]="'Select ' + r.key" /></td>
+                  <td>{{ r.table }}</td><td>{{ r.column }} @if (r.detected) { <small class="muted">auto</small> }</td>
+                  <td>{{ r.source_type }} → {{ r.dest_type || '?' }}</td>
+                  <td><input type="checkbox" [checked]="r.pii" (change)="piiChange([r.key], { pii: !r.pii })" [attr.aria-label]="'PII: ' + r.key" /></td>
+                  <td>
+                    <select [ngModel]="r.category" (ngModelChange)="piiChange([r.key], { category: $event })" [disabled]="!r.pii" [attr.aria-label]="'Category: ' + r.key">
+                      <option value="">—</option>@for (c of p.categories; track c) { <option [value]="c">{{ c }}</option> }
+                    </select>
+                  </td>
+                  <td>
+                    <select [ngModel]="r.method" (ngModelChange)="piiChange([r.key], { method: $event })" [attr.aria-label]="'Protection: ' + r.key">
+                      @for (m of r.allowed; track m) { <option [value]="m">{{ methodLabel(m) }}</option> }
+                      @if (!r.allowed.includes(r.method)) { <option [value]="r.method">{{ methodLabel(r.method) }} (does not fit)</option> }
+                    </select>
+                  </td>
+                  <td>
+                    @if (r.method === 'mask' && r.mask) { <ng-container [ngTemplateOutlet]="maskFields" [ngTemplateOutletContext]="{ r: r, m: r.mask }" /> }
+                    @else if (r.method === 'hash' || r.method === 'encrypt') { <small class="muted">{{ piiAlgoLabel(r.method) }}</small> }
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+          @if (piiMatching().length > piiShown().length) { <p class="muted">Only the first {{ piiLimit }} rows are listed. Narrow the filters to see the rest.</p> }
+          <p class="muted">Hash and Encrypt need a text destination column (hash: 64 characters; encrypt: longer than the original). If a method is missing from a column's list, change that column's destination type to <code>text</code> first. Hash is keyed and one-way: the same value gives the same hash, so joins still work. Encrypt can be reversed with the key file.</p>
+          @if (piiProblems().length) {
+            <div class="warn">Fix before approving:
+              <ul>@for (x of piiProblems(); track x.method) { <li>{{ x.method === 'hash' ? 'Hashing' : 'Encryption' }} – {{ x.problem }}</li> }</ul>
+            </div>
+          }
+          <div class="row">
+            <button class="b" [disabled]="busy() || !p.mapping_approved || p.approved || piiProblems().length > 0" (click)="piiApprove()">{{ p.approved ? 'Approved' : 'Approve PII protection' }}</button>
+            @if (p.approved) { <span class="muted">Any change to the mapping or to a column above asks for approval again.</span> }
+          </div>
+        } @else { <p class="muted">There is no mapping yet. Propose and approve the mapping first.</p> }
+      }
 
       @if (tab() === 'validate') {
         <div class="row">
@@ -122,10 +262,21 @@
 
       @if (tab() === 'mapping') {
         <div class="row">
+          <label class="inline" title="Used for tables and columns this migration creates, i.e. when the destination has no tables yet. Existing destination names are never renamed.">
+            Naming for new tables (columns keep the source spelling)
+            <select [ngModel]="conn.naming || 'snake'" (ngModelChange)="setNaming($event)"
+                    [disabled]="busy() || !!mapping()?.destination_schema_exists || !!copy()?.running">
+              @for (n of namings; track n.v) { <option [value]="n.v">{{ n.label }} ({{ n.eg }})</option> }
+            </select>
+          </label>
+        </div>
+        <div class="row">
           <button class="b primary" (click)="propose()" [disabled]="busy()">{{ mapping() ? 'Re-propose' : 'Propose mapping' }}</button>
           <label class="inline"><input type="checkbox" [(ngModel)]="useLlm" /> use AI for gaps (schema names only)</label>
           @if (mapping()) {
-            <button class="b" (click)="seedLegacy()" [disabled]="busy()" title="Pairs whose old key column exists in the source and a legacy_* column in the destination">Seed from legacy keys</button>
+            @if (mapping()?.destination_schema_exists) {
+              <button class="b" (click)="seedLegacy()" [disabled]="busy()" title="Pairs whose old key column exists in the source and a legacy_* column in the destination">Seed from legacy keys</button>
+            }
             <button class="b" (click)="approveClean()" [disabled]="busy()">Approve clean exact matches</button>
             <a class="b" [href]="api + '/mapping/crosswalk'" download="pg_crosswalk.csv" title="CSV of all tables with suggestions; fill dest_table and decision (approve / exclude)">Download crosswalk</a>
             <label class="b" title="Load a filled crosswalk CSV">Import crosswalk<input type="file" accept=".csv,text/csv" hidden (change)="importCrosswalk($event)" /></label>

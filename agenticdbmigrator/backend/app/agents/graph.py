@@ -27,7 +27,9 @@ def _route_after_analyze(
     # Elasticsearch documents. The rest of its flow (Compare, Map, Review, Approve) is derived in
     # pipeline_stage.pg_stage from what has been done in the PostgreSQL panel.
     if state.get("target_engine") == "postgresql":
-        return END
+        # The one Elasticsearch stage PostgreSQL keeps: Code Insight, when the settings name a repository.
+        ci = connection_config.get_code_insight_config()
+        return "code_insight" if ci.enabled and ci.repo_path.strip() else END
     # CODE_INSIGHT analyzes BOTH database objects (stored procedures / views / functions /
     # triggers, via the DB engine) and repo files (.cs/.edmx, via repo_path). Stored-proc
     # analysis needs only the DB connection a migration already has — so the stage must NOT
@@ -42,10 +44,10 @@ def _route_after_analyze(
 
 def _route_after_code_insight(
     state: PipelineState,
-) -> Literal["code_insight", "clarify_developer"]:
+) -> Literal["code_insight", "clarify_developer", "__end__"]:
     if state.get("current_stage") == "CODE_INSIGHT":
         return "code_insight"
-    return "clarify_developer"
+    return END if state.get("target_engine") == "postgresql" else "clarify_developer"
 
 
 def _route_after_developer(
@@ -98,7 +100,7 @@ def build_graph(checkpointer: BaseCheckpointSaver | None = None):
     graph.add_conditional_edges(
         "code_insight",
         _route_after_code_insight,
-        {"code_insight": "code_insight", "clarify_developer": "clarify_developer"},
+        {"code_insight": "code_insight", "clarify_developer": "clarify_developer", END: END},
     )
     graph.add_conditional_edges(
         "clarify_developer",

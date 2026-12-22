@@ -47,25 +47,25 @@ R1, R4, R3, R2, R6 first (small and high value), then R7, R14 (tests), then the 
 Code facts re-checked by the implementer: fingerprint ignores columns, bulk approve does not skip excluded tables, `_col_info` carries no FK information.
 
 ### Decision needed
-- [ ] [Review][Decision] Converted "lossy" pairs (int→bool, str→bool, str→date, int→uuid…) currently block approval until "Approve anyway", but epic 15.2 says they never block — change the spec, or make them non-blocking in `issues()`?
-- [ ] [Review][Decision] `resolve_stage` rewrites `CODE_INSIGHT → CODE_INSIGHT_REVIEW` for every engine, and `STAGE_ORDER` gained `COMPARE`/`MAP` for every engine — keep as an Elasticsearch fix, gate to PostgreSQL, or revert to master?
-- [ ] [Review][Decision] `to_snake` now collapses `__` and hashes names over 63 chars: `a__b` and `a_b` can collide and long existing destination names change — keep with collision detection, or revert to master naming?
-- [ ] [Review][Decision] Mapping, milestones and progress files are global, so every PostgreSQL project shares one mapping and one stage — accept (single active migration) or key them per project?
+- [x] [Review][Decision] **Resolved: code (converted pairs no longer block approval).** Converted "lossy" pairs (int→bool, str→bool, str→date, int→uuid…) currently block approval until "Approve anyway", but epic 15.2 says they never block — change the spec, or make them non-blocking in `issues()`?
+- [x] [Review][Decision] **Resolved: PostgreSQL also gets Code Insight and its review when Settings names a repository (graph, stage resolver, stepper, command center).** `resolve_stage` rewrites `CODE_INSIGHT → CODE_INSIGHT_REVIEW` for every engine, and `STAGE_ORDER` gained `COMPARE`/`MAP` for every engine — keep as an Elasticsearch fix, gate to PostgreSQL, or revert to master?
+- [ ] [Review][Decision] **Open; recommendation: keep the 63-byte hash, stop collapsing `__` for names that fit, and suffix a hash when two source names map to one destination name.** `to_snake` now collapses `__` and hashes names over 63 chars: `a__b` and `a_b` can collide and long existing destination names change — keep with collision detection, or revert to master naming?
+- [ ] [Review][Decision] **Open; recommendation: accept for now** (the PostgreSQL and SQL Server connections are global too, so keying only the mapping would not isolate projects; one active PostgreSQL migration per install). Mapping, milestones and progress files are global, so every PostgreSQL project shares one mapping and one stage — accept (single active migration) or key them per project?
 
 ### Patch
-- [ ] [Review][Patch] Approval fingerprint must include column mappings (and use unambiguous separators), otherwise a column remap keeps the approval [mapping.py:77-80]
-- [ ] [Review][Patch] Bulk approve must skip excluded tables and reject empty selections [mapping.py:334-348]
-- [ ] [Review][Patch] `_unfillable` must treat NOT NULL foreign-key columns as unfillable; `_col_info` needs the FK reference so the approve gate catches what the copy later rejects [mapping.py:119-120]
-- [ ] [Review][Patch] A kept approved table that re-judges to `incompatible` must go back to `proposed` [mapping.py `_refresh_required`]
-- [ ] [Review][Patch] Panel polling: one timer per loop, error handlers, null-safe `r.data`, stop on destroy, no parallel loops when switching tabs [pg-migration-panel.component.ts pollCopy/pollValidate]
-- [ ] [Review][Patch] Copy rows and Start validation buttons must be disabled unless the mapping is approved; `startValidate()` must return when there is no session [pg-migration-panel.component.html/.ts]
-- [ ] [Review][Patch] Stepper `aria-label` says "click to view summary" for PostgreSQL pills that open a tab; fix label and the stale "15-step" comment [pipeline-stages.component.html, pipeline_stage.py:5]
-- [ ] [Review][Patch] `_dest_text` returns an over-budget prompt when names alone exceed it: cut to budget [mapping_llm.py:~171]
-- [ ] [Review][Patch] `issues()` must tolerate `None` issues/columns and detect text-cut by an explicit flag instead of message prefixes [mapping.py:41-45]
-- [ ] [Review][Patch] `milestones()` JSON must be written atomically and read defensively [mapping_store.py]
-- [ ] [Review][Patch] `_batches`: floor item size at 1 and truncate a single oversized block [mapping_llm.py:~176]
-- [ ] [Review][Patch] `bulk()` in the panel must filter the selection to existing sources and show all skip reasons [pg-migration-panel.component.ts]
-- [ ] [Review][Patch] Tests for `apply_bulk`, `fingerprint`, `issues`, `_unfillable` (FK case), `_batches`, `to_snake` collisions, `pg_stage`/`resolve_stage` and the polling logic
+- [x] [Review][Patch] Approval fingerprint must include column mappings (and use unambiguous separators), otherwise a column remap keeps the approval [mapping.py:77-80]
+- [x] [Review][Patch] Bulk approve must skip excluded tables and reject empty selections [mapping.py:334-348]
+- [x] [Review][Patch] `_unfillable` must treat NOT NULL foreign-key columns as unfillable; `_col_info` needs the FK reference so the approve gate catches what the copy later rejects [mapping.py:119-120]
+- [x] [Review][Patch] A kept approved table that re-judges to `incompatible` must go back to `proposed` [mapping.py `_refresh_required`]
+- [x] [Review][Patch] Panel polling: one timer per loop, error handlers, null-safe `r.data`, stop on destroy, no parallel loops when switching tabs [pg-migration-panel.component.ts pollCopy/pollValidate]
+- [x] [Review][Patch] Copy rows and Start validation buttons must be disabled unless the mapping is approved; `startValidate()` must return when there is no session [pg-migration-panel.component.html/.ts]
+- [x] [Review][Patch] Stepper `aria-label` says "click to view summary" for PostgreSQL pills that open a tab; fix label and the stale "15-step" comment [pipeline-stages.component.html, pipeline_stage.py:5]
+- [x] [Review][Patch] `_dest_text` returns an over-budget prompt when names alone exceed it: cut to budget [mapping_llm.py:~171]
+- [x] [Review][Patch] `issues()` must tolerate `None` issues/columns and detect text-cut by an explicit flag instead of message prefixes [mapping.py:41-45]
+- [x] [Review][Patch] `milestones()` JSON must be written atomically and read defensively [mapping_store.py]
+- [x] [Review][Patch] `_batches`: floor item size at 1 and truncate a single oversized block [mapping_llm.py:~176]
+- [x] [Review][Patch] `bulk()` in the panel must filter the selection to existing sources and show all skip reasons [pg-migration-panel.component.ts]
+- [x] [Review][Patch] Tests for `apply_bulk`, `fingerprint`, `issues`, `_unfillable` (FK case), `_batches`, `to_snake` collisions, `pg_stage`/`resolve_stage` and the polling logic
 
 ### Deferred (pre-existing or acceptable now)
 - [x] [Review][Defer] SHA-1/12-hex fingerprint is short — fine for a local approval token — deferred

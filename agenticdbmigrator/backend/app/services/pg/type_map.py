@@ -28,6 +28,26 @@ def to_snake(name: str) -> str:
     return s
 
 
+NAMINGS = ("snake", "camel", "pascal", "keep")
+
+
+def to_name(name: str, convention: str = "snake") -> str:
+    """Name for a table/column the copy creates: snake_case (default), camelCase, PascalCase or the source spelling.
+
+    Matching against existing destination names always goes through to_snake/match_key, so it ignores the convention.
+    """
+    snake = to_snake(name)
+    if convention == "keep":
+        bare = name.split(".")[-1].strip("[]\"")
+        return bare if len(bare) <= _PG_MAX_IDENT else snake
+    words = [w for w in snake.split("_") if w]
+    if convention == "camel" and words:
+        return words[0] + "".join(w.capitalize() for w in words[1:])
+    if convention == "pascal":
+        return "".join(w.capitalize() for w in words)
+    return snake
+
+
 def map_type(mssql_type: str) -> PgType:
     m = _PARAMS.match(mssql_type or "")
     base = (m.group(1) if m else mssql_type).strip().lower()
@@ -95,6 +115,8 @@ _FAMILIES = {
 }
 
 
+CONVERTED_PREFIX = "converted by the copy: "
+
 _CONVERTED = {  # (source family, destination family) -> what the row copy does with each value
     ("int", "bool"): "0/1 become false/true; any other value becomes NULL",
     ("str", "bool"): "Y/N, T/F, 1/0 convert; any other value becomes NULL",
@@ -123,7 +145,7 @@ def compare_types(source_mssql: str, dest_pg: str) -> tuple[str, str]:
             return "compatible", f"{source_mssql} will be stored as text"
         converted = _CONVERTED.get((_family(want.sql), _family(dest_pg)))
         if converted:  # the row copy converts these (see copy_rows._fixer)
-            return "lossy", f"{source_mssql} -> {dest_pg}: {converted}"
+            return "lossy", f"{CONVERTED_PREFIX}{source_mssql} -> {dest_pg}: {converted}"
         return "incompatible", f"{source_mssql} -> {dest_pg} needs an explicit conversion"
     ws, wd = _length(want.sql), _length(dest_pg)
     if want.sql.startswith("numeric") and wd is not None:

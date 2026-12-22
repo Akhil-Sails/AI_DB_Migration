@@ -16,7 +16,7 @@ from pydantic import BaseModel
 
 from app.models.schemas import ColumnMetadata, TableMetadata
 from app.services.pg.schema_compare import _BACKUP
-from app.services.pg.type_map import compare_types, map_type, match_key, to_snake
+from app.services.pg.type_map import CONVERTED_PREFIX, compare_types, map_type, match_key, to_name, to_snake
 
 FUZZY_CUTOFF = 0.8
 
@@ -42,7 +42,7 @@ class TableMapping(BaseModel):
 
 
 def _text_cut(c: "ColumnMapping") -> bool:
-    return any(i.startswith(("destination length", "source is unbounded text")) for i in (c.issues or []))
+    return any(i.startswith(("destination length", "source is unbounded text", CONVERTED_PREFIX)) for i in (c.issues or []))
 
 
 class PgMapping(BaseModel):
@@ -68,7 +68,8 @@ class PgMapping(BaseModel):
                 why.append(f"{len(t.dest_required_unmapped)} required destination column(s) get no value: {', '.join(t.dest_required_unmapped[:4])}")
             if n := sum(1 for c in (t.columns or []) if c.type_level == "incompatible"):
                 why.append(f"{n} column(s) have incompatible types")
-            # Too-long text is cut by the copy and reported on the Load data tab, so it does not block approval.
+            # Too-long text is cut, and int/text->bool/date/uuid values are converted, by the copy; both are reported on
+            # the Load data tab, so they do not block approval (epic 15, story 15.2).
             if n := sum(1 for c in (t.columns or []) if c.type_level == "lossy" and not _text_cut(c)):
                 why.append(f"{n} column(s) may lose data (too small or imprecise)")
             if why:
@@ -177,13 +178,13 @@ def _unfillable(dest_cols: dict[str, dict], fed: set[str]) -> list[str]:
                   and (i.get("fk") or not fallback(i["type"])))
 
 
-def _generated(src: TableMetadata) -> TableMapping:
+def _generated(src: TableMetadata, naming: str = "snake") -> TableMapping:
     """No destination schema: names come from the DDL generator's own rules, types from the type map."""
     return TableMapping(
-        source=src.name, dest=to_snake(src.name), confidence="generated", status="proposed",
+        source=src.name, dest=to_name(src.name, naming), confidence="generated", status="proposed",
         reason="destination schema will be generated from the source",
         looks_like_backup=bool(_BACKUP.search(src.name)), source_has_pk=any(c.is_primary_key for c in src.columns),
-        columns=[ColumnMapping(source=c.name, dest=to_snake(c.name), confidence="generated", type_level="exact",
+        columns=[ColumnMapping(source=c.name, dest=to_name(c.name, "keep"), confidence="generated", type_level="exact",
                                issues=["lossy mapping: " + map_type(c.data_type).note] if map_type(c.data_type).lossy else [])
                  for c in src.columns],
     )
@@ -201,11 +202,12 @@ async def propose_mapping(
     previous: PgMapping | None = None,
     suggest_tables: TableSuggest | None = None,
     suggest_columns: ColumnSuggest | None = None,
+    naming: str = "snake",
 ) -> PgMapping:
     src_cols = {t.name: {c.name: _col_info(c) for c in t.columns} for t in source}
     dst_cols = {t.name: {c.name: _col_info(c) for c in t.columns} for t in dest}
     if not dest:
-        return _stamp(PgMapping(destination_schema_exists=False, tables=[_generated(s) for s in source],
+        return _stamp(PgMapping(destination_schema_exists=False, tables=[_generated(s, naming) for s in source],
                                 source_columns=src_cols, dest_columns=dst_cols))
 
     sby, dby = {t.name: t for t in source}, {t.name: t for t in dest}

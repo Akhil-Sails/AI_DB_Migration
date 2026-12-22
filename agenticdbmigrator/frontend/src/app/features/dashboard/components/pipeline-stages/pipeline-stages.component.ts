@@ -6,6 +6,8 @@ import {
   computed,
   effect,
 } from '@angular/core';
+import { HttpClient } from '@angular/common/http';
+import { environment } from '../../../../../environments/environment';
 import { PipelineService } from '../../../../core/services/pipeline.service';
 import { DestinationService } from '../../../../core/services/destination.service';
 import { PipelineStage } from '../../../../shared/models/pipeline-state.model';
@@ -60,7 +62,13 @@ export class PipelineStagesComponent {
   private pipelineSvc = inject(PipelineService);
   readonly destination = inject(DestinationService);
 
-  readonly stages = computed(() => (this.destination.engine() === 'postgresql' ? PG_STAGES : STAGES));
+  private http = inject(HttpClient);
+  // PostgreSQL keeps the Code Insight stage only when the settings name a repository.
+  private readonly codeInsightOn = signal(false);
+  readonly stages = computed(() => {
+    if (this.destination.engine() !== 'postgresql') return STAGES;
+    return this.codeInsightOn() ? PG_STAGES.flatMap((s) => (s === 'ANALYZE' ? [s, 'CODE_INSIGHT' as PipelineStage] : [s])) : PG_STAGES;
+  });
   get stageLabels(): Record<PipelineStage, string> {
     return this.destination.engine() === 'postgresql' ? PG_LABELS : STAGE_LABELS;
   }
@@ -72,6 +80,10 @@ export class PipelineStagesComponent {
   readonly summarySheetOpen = signal(false);
 
   constructor() {
+    this.http.get<{ data: { repo_path: string; enabled: boolean } }>(`${environment.apiUrl}/api/settings/code-insight`).subscribe({
+      next: (r) => this.codeInsightOn.set(!!r.data?.enabled && !!r.data?.repo_path?.trim()),
+      error: () => this.codeInsightOn.set(false),
+    });
     effect(() => {
       const stage = this.currentStage();
       this.liveAnnouncement.set(`Pipeline advanced to ${this.stageLabels[stage]} stage.`);

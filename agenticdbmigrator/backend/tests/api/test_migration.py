@@ -106,6 +106,7 @@ async def test_start_returns_202_runs_migration_and_emits_validate(
     migration_client: AsyncClient, db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     await _approve_mapping(db_session)
+    await _seed_migration_run(db_session)
 
     monkeypatch.setattr("app.api.routes.migration._build_plans", AsyncMock(return_value=([], {})))
     mock_run = AsyncMock()
@@ -128,6 +129,7 @@ async def test_start_returns_409_when_already_running(
     migration_client: AsyncClient, db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     await _approve_mapping(db_session)
+    await _seed_migration_run(db_session)
 
     monkeypatch.setattr("app.api.routes.migration._build_plans", AsyncMock(return_value=([], {})))
 
@@ -156,6 +158,7 @@ async def test_pause_halts_after_current_batch_then_resume_continues(
     migration_client: AsyncClient, db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     await _approve_mapping(db_session)
+    await _seed_migration_run(db_session)
 
     monkeypatch.setattr("app.api.routes.migration._build_plans", AsyncMock(return_value=([], {})))
     pause_event = asyncio.Event()
@@ -226,6 +229,7 @@ async def test_retry_returns_409_when_already_running(
     migration_client: AsyncClient, db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     await _approve_mapping(db_session)
+    await _seed_migration_run(db_session)
 
     monkeypatch.setattr("app.api.routes.migration._build_plans", AsyncMock(return_value=([], {})))
 
@@ -250,6 +254,7 @@ async def test_start_emits_migration_error_on_engine_failure(
     migration_client: AsyncClient, db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     await _approve_mapping(db_session)
+    await _seed_migration_run(db_session)
 
     monkeypatch.setattr("app.api.routes.migration._build_plans", AsyncMock(return_value=([], {})))
     monkeypatch.setattr(

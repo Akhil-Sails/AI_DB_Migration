@@ -6,6 +6,7 @@ that data is physically migrated and validated, asserting schema/data parity
 without mocking Elasticsearch or the Validator.
 """
 
+import os
 from collections.abc import AsyncGenerator
 from unittest.mock import AsyncMock, patch
 
@@ -82,6 +83,7 @@ async def client(db_session: AsyncSession) -> AsyncGenerator[AsyncClient, None]:
         app.dependency_overrides.pop(get_db, None)
 
 
+@pytest.mark.skipif(not os.environ.get("RUN_LIVE_ES"), reason="writes to a live Elasticsearch; set RUN_LIVE_ES=1")
 @pytest.mark.asyncio
 async def test_e2e_migrate_and_validate(
     client: AsyncClient, db_session: AsyncSession, source_db_url: str

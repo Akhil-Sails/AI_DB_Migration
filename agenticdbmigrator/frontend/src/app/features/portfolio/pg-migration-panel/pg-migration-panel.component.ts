@@ -1,4 +1,4 @@
-import { Component, OnDestroy, OnInit, effect, inject, signal, untracked } from '@angular/core';
+import { Component, OnDestroy, OnInit, computed, effect, inject, signal, untracked } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { HttpClient } from '@angular/common/http';
@@ -8,7 +8,7 @@ import { tableIssues } from '../../../shared/pg-table-issues';
 import { PipelineService } from '../../../core/services/pipeline.service';
 import { DashboardService } from '../../dashboard/dashboard.service';
 
-interface PgConn { host: string; port: number; database: string; username: string; password: string; schema_name: string; }
+interface PgConn { host: string; port: number; database: string; username: string; password: string; schema_name: string; naming?: string; }
 interface ColMap { source: string; dest: string | null; confidence: string; type_level: string; issues: string[]; }
 interface TableMap {
   source: string; dest: string | null; confidence: string; status: string; reason: string;
@@ -19,6 +19,26 @@ interface MappingView {
   summary: Record<string, number | boolean>;
 }
 interface DestTable { name: string; columns: { name: string }[]; }
+interface PiiMask { keep_first: number; keep_last: number; char: string; keep_separators: boolean; keep_domain: boolean; }
+type PiiKeyed = 'hash' | 'encrypt';
+interface KeyedSettings {
+  algorithm: string; key_source: string; env?: string; file?: string; vault_url?: string; secret_name?: string;
+  nonce?: string; per_column?: boolean; key_set: boolean; fingerprint: string | null; problem: string | null;
+}
+type KeyedDraft = KeyedSettings & { key: string }; // key is write-only: never filled from the server
+interface PiiOptions {
+  hash_algorithms: Record<string, string>; encrypt_algorithms: Record<string, string>; key_sources: Record<string, string>;
+  nonce_modes: Record<string, string>; mask_presets: Record<string, { label: string; mask: PiiMask }>; mask_limits: Record<string, number>;
+}
+interface PiiRow {
+  key: string; table: string; column: string; dest_table: string; dest_column: string; source_type: string; dest_type: string;
+  detected: boolean; pii: boolean; category: string; method: string; allowed: string[]; mask: PiiMask;
+}
+interface PiiView {
+  rows: PiiRow[]; summary: Record<string, number>; approved: boolean; mapping_approved: boolean;
+  methods: Record<string, string>; categories: string[];
+  settings: Record<PiiKeyed, KeyedSettings>; options: PiiOptions; key_problems: { method: PiiKeyed; problem: string }[];
+}
 
 @Component({
   selector: 'app-pg-migration-panel',
@@ -43,7 +63,7 @@ export class PgMigrationPanelComponent implements OnInit, OnDestroy {
   readonly issues = tableIssues;
 
   open = signal(false);
-  tab = signal<'connection' | 'compare' | 'mapping' | 'load' | 'validate'>('connection');
+  tab = signal<'connection' | 'compare' | 'mapping' | 'pii' | 'load' | 'validate'>('connection');
   busy = signal(false);
   error = signal('');
 
@@ -68,7 +88,8 @@ export class PgMigrationPanelComponent implements OnInit, OnDestroy {
     });
     // The pipeline stage says which step the person is on: open the panel at that step.
     effect(() => {
-      const tabForStage: Record<string, 'connection' | 'compare' | 'mapping' | 'load' | 'validate'> = { CONNECT: 'connection', COMPARE: 'compare', MAP: 'mapping', REVIEW: 'mapping', APPROVE: 'mapping', MIGRATE: 'load', VALIDATE: 'validate', COMPLETE: 'validate' };
+      const tabForStage: Record<string, 'connection' | 'compare' | 'mapping' | 'pii' | 'load' | 'validate'> = { CONNECT: 'connection', COMPARE: 'compare', MAP: 'mapping', REVIEW: 'mapping', APPROVE: 'mapping', MIGRATE: 'load', VALIDATE: 'validate', COMPLETE: 'validate' };
+      if (this.stage() === 'APPROVE') untracked(() => this.loadPii(true));
       const t = tabForStage[this.stage()];
       // Stay on the comparison report the person just ran instead of jumping to Mapping.
       if (t && !(t === 'mapping' && untracked(() => this.tab()) === 'compare' && untracked(() => this.report()))) { this.tab.set(t); this.open.set(true); if (t === 'load') this.pollCopy(); if (t === 'validate') this.pollValidate(); }
@@ -80,6 +101,7 @@ export class PgMigrationPanelComponent implements OnInit, OnDestroy {
       next: (r) => { if (r.data) this.conn = { ...this.conn, ...r.data, password: '' }; },
     });
     this.http.get<any>(`${this.api}/mapping`).subscribe({ next: (r) => this.mapping.set(r.data) });
+    this.loadPii();
     this.pollCopy();
   }
 
@@ -94,13 +116,25 @@ export class PgMigrationPanelComponent implements OnInit, OnDestroy {
   test() { this.run(this.http.post<any>(`${this.api}/connection/test`, {}), (r) => this.testResult.set(r.data)); }
   compare() { this.run(this.http.post<any>(`${this.api}/schema/compare`, {}), (r) => this.report.set(r.data)); }
 
+  readonly namings = [
+    { v: 'snake', label: 'snake_case', eg: 'order_item' }, { v: 'camel', label: 'camelCase', eg: 'orderItem' },
+    { v: 'pascal', label: 'PascalCase', eg: 'OrderItem' }, { v: 'keep', label: 'Keep source spelling', eg: 'OrderItem' },
+  ];
+  // Chosen before the tables exist. Names already proposed with the old spelling are dropped (the person proposes again).
+  setNaming(v: string) {
+    if (this.mapping() && !confirm('Changing the naming convention discards the current proposal. Continue?')) return;
+    this.run(this.http.put<any>(`${this.api}/naming`, { naming: v }), (r) => {
+      this.conn = { ...this.conn, naming: r.data.naming };
+      if (r.data.reset) { this.mapping.set(null); this.pipeline.refresh(); }
+    });
+  }
   propose() {
     this.run(this.http.post<any>(`${this.api}/mapping/propose`, { use_llm: this.useLlm }), (r) => { this.mapping.set(r.data); this.loadDest(); });
   }
   approveMapping(acceptWarnings = false) {
     this.busy.set(true); this.error.set('');
     this.http.post<any>(`${this.api}/mapping/finalize`, { accept_warnings: acceptWarnings }).subscribe({
-      next: () => { this.blocking.set([]); this.busy.set(false); this.pipeline.refresh(); },
+      next: () => { this.blocking.set([]); this.busy.set(false); this.pipeline.refresh(); this.loadPii(true); },
       error: (e) => {
         this.busy.set(false);
         if (e?.status === 409 && e.error?.blocking) this.blocking.set(e.error.blocking);
@@ -112,6 +146,126 @@ export class PgMigrationPanelComponent implements OnInit, OnDestroy {
     const n = this.blocking().length;
     if (confirm(`${n} table(s) are likely to fail loading (see the list). Approve the mapping anyway? Those tables will be reported as failed when the migration runs.`)) this.approveMapping(true);
   }
+  // ── PII protection: review what was found, correct it, choose a method per column, approve ──
+  pii = signal<PiiView | null>(null);
+  piiQuery = '';
+  piiScope: 'pii' | 'unprotected' | 'detected' | 'all' = 'pii';
+  piiCat = '';
+  piiMethod = '';
+  piiSel = signal<Set<string>>(new Set());
+  readonly piiLimit = 200;
+  bulkMethod = '';
+  loadPii(openIfDue = false) {
+    this.http.get<any>(`${this.api}/pii`).subscribe({
+      next: (r) => {
+        this.piiDraftFrom(r.data.settings);
+        this.pii.set(r.data);
+        if (openIfDue && r.data.mapping_approved && !r.data.approved) { this.tab.set('pii'); this.open.set(true); }
+      },
+      error: () => this.pii.set(null), // no mapping yet
+    });
+  }
+  piiMatching(): PiiRow[] {
+    const q = this.piiQuery.trim().toLowerCase();
+    return (this.pii()?.rows ?? []).filter((r) =>
+      (this.piiScope === 'all' || (this.piiScope === 'pii' ? r.pii : this.piiScope === 'detected' ? r.detected : r.pii && r.method === 'none'))
+      && (!this.piiCat || r.category === this.piiCat) && (!this.piiMethod || r.method === this.piiMethod)
+      && (!q || r.key.toLowerCase().includes(q)));
+  }
+  piiShown(): PiiRow[] { return this.piiMatching().slice(0, this.piiLimit); }
+  piiToggle(k: string) { const n = new Set(this.piiSel()); n.has(k) ? n.delete(k) : n.add(k); this.piiSel.set(n); }
+  piiAllShown() { const s = this.piiShown(); return s.length > 0 && s.every((r) => this.piiSel().has(r.key)); }
+  piiClear() { this.piiSel.set(new Set()); }
+  piiToggleAll() { this.piiSel.set(this.piiAllShown() ? new Set() : new Set(this.piiMatching().map((r) => r.key))); }
+  /** Methods every selected column accepts (a bulk choice that some column cannot take is not offered). */
+  bulkMethods(): string[] {
+    const sel = (this.pii()?.rows ?? []).filter((r) => this.piiSel().has(r.key));
+    return sel.length ? sel.map((r) => r.allowed).reduce((a, b) => a.filter((m) => b.includes(m))) : [];
+  }
+  piiChange(keys: string[], body: { pii?: boolean; category?: string; method?: string; mask?: PiiMask }) {
+    this.run(this.http.patch<any>(`${this.api}/pii`, { keys, ...body }), (r) => {
+      const upd = new Map<string, PiiRow>(r.data.rows.map((x: PiiRow) => [x.key, x]));
+      this.pii.update((p) => p && { ...p, rows: p.rows.map((x) => upd.get(x.key) ?? x), summary: r.data.summary, approved: r.data.approved, key_problems: r.data.key_problems ?? p.key_problems });
+    });
+  }
+  piiBulk(body: { pii?: boolean; method?: string; mask?: PiiMask }) {
+    const keys = [...this.piiSel()];
+    if (keys.length) this.piiChange(keys, body);
+  }
+  piiApprove(acceptUnprotected = false) {
+    this.busy.set(true); this.error.set('');
+    this.http.post<any>(`${this.api}/pii/approve`, { accept_unprotected: acceptUnprotected }).subscribe({
+      next: (r) => { this.busy.set(false); this.piiKeyNote.set(!!r.data.key_created); this.loadPii(); this.pipeline.refresh(); },
+      error: (e) => {
+        this.busy.set(false);
+        const n = e?.error?.unprotected;
+        if (e?.status === 409 && n) {
+          if (confirm(`${n} PII column(s) are set to "Keep as is" and will be copied unprotected. Approve anyway?`)) this.piiApprove(true);
+        } else if (e?.status === 409 && e.error?.key_problems) this.pii.update((p) => p && { ...p, key_problems: e.error.key_problems });
+        else this.error.set(e?.error?.error ?? e?.message ?? 'Request failed');
+      },
+    });
+  }
+  piiKeyNote = signal(false);
+
+  // ── protection settings (keyed methods) and mask rules ──
+  draft = {} as Record<PiiKeyed, KeyedDraft>;
+  private piiDraftFrom(s?: Record<PiiKeyed, KeyedSettings>) { if (s) this.draft = { hash: { ...s.hash, key: '' }, encrypt: { ...s.encrypt, key: '' } }; }
+  /** Keyed methods that at least one PII column uses: only these get a settings card. */
+  piiKeyed = computed<PiiKeyed[]>(() => {
+    const p = this.pii();
+    return p?.settings ? (['hash', 'encrypt'] as PiiKeyed[]).filter((m) => p.rows.some((r) => r.pii && r.method === m)) : [];
+  });
+  piiProblems = computed(() => this.piiKeyed().length ? (this.pii()?.key_problems ?? []).filter((x) => this.piiKeyed().includes(x.method)) : []);
+  piiAlgos(m: PiiKeyed): Record<string, string> { const o = this.pii()?.options; return (m === 'hash' ? o?.hash_algorithms : o?.encrypt_algorithms) ?? {}; }
+  piiAlgoLabel(m: string): string { const a = this.pii()?.settings?.[m as PiiKeyed]?.algorithm; return a ? (this.piiAlgos(m as PiiKeyed)[a] ?? a) : ''; }
+  /** Required fields of the chosen key source are filled (an empty key is fine when one is already stored). */
+  piiDraftOk(d: KeyedDraft): boolean {
+    switch (d.key_source) {
+      case 'entered': return d.key ? d.key.length >= 12 : d.key_set;
+      case 'env': return !!d.env?.trim();
+      case 'file': return !!d.file?.trim();
+      case 'azure-keyvault': return !!d.vault_url?.trim() && !!d.secret_name?.trim();
+      default: return true;
+    }
+  }
+  piiSaveSettings(m: PiiKeyed) {
+    const d = this.draft[m];
+    const body: Record<string, unknown> = { method: m, algorithm: d.algorithm, key_source: d.key_source };
+    if (m === 'encrypt' && d.algorithm === 'aes-256-gcm') body['nonce'] = d.nonce;
+    if (m === 'hash') body['per_column'] = !!d.per_column;
+    if (d.key_source === 'env') body['env'] = d.env?.trim();
+    if (d.key_source === 'file') body['file'] = d.file?.trim();
+    if (d.key_source === 'azure-keyvault') { body['vault_url'] = d.vault_url?.trim(); body['secret_name'] = d.secret_name?.trim(); }
+    if (d.key_source === 'entered' && d.key) body['key'] = d.key;
+    this.run(this.http.put<any>(`${this.api}/pii/settings`, body), () => { d.key = ''; this.loadPii(); });
+  }
+
+  bulkMask: PiiMask = { keep_first: 0, keep_last: 4, char: '*', keep_separators: true, keep_domain: false };
+  private maskNorm(m: PiiMask): PiiMask {
+    const n = (v: unknown) => Math.min(20, Math.max(0, Math.trunc(Number(v)) || 0));
+    return { ...m, keep_first: n(m.keep_first), keep_last: n(m.keep_last), char: String(m.char || '*').slice(0, 1) };
+  }
+  /** Edit one row's rule (saved at once) or, with r = null, the rule of the bulk bar. */
+  maskEdit(r: PiiRow | null, patch: Partial<PiiMask>) {
+    const m = this.maskNorm({ ...(r ? r.mask : this.bulkMask), ...patch });
+    if (r) this.piiChange([r.key], { method: 'mask', mask: m }); else this.bulkMask = m;
+  }
+  maskPreset(r: PiiRow | null, sel: HTMLSelectElement) {
+    const p = this.pii()?.options?.mask_presets?.[sel.value];
+    sel.value = '';
+    if (p) this.maskEdit(r, p.mask);
+  }
+  /** Same algorithm as the backend, to preview a rule on a sample value. */
+  maskExample(m: PiiMask, s: string): string {
+    const n = s.length, at = s.indexOf('@');
+    if (n <= m.keep_first + m.keep_last) return m.char.repeat(n);
+    return [...s].map((c, i) =>
+      (m.keep_domain && at > 0 && i >= at) || i < m.keep_first || i >= n - m.keep_last || (m.keep_separators && /[^a-zA-Z0-9]/.test(c)) ? c : m.char).join('');
+  }
+  piiApplyBulk() { this.piiBulk({ method: this.bulkMethod, ...(this.bulkMethod === 'mask' ? { mask: this.bulkMask } : {}) }); }
+  methodLabel(m: string) { return (this.pii()?.methods[m] ?? m).split(' (')[0]; }
+
   // ── load data (row copy) ──
   copyTruncate = false;
   copy = signal<{ running: boolean; error?: string; tables: Record<string, { status: string; rows?: number; error?: string; skipped?: string; alerts?: { column: string; rows: number; used: string; why: string }[] }> } | null>(null);

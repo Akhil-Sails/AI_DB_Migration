@@ -243,13 +243,16 @@ async def get_project_connections(project_id: str) -> dict:
 _BUSY = {"migrating", "queued", "paused", "validating", "analyzing"}
 
 
-def _busy(runs) -> bool:
+def _busy(runs, analysed: frozenset[str] | set[str] = frozenset()) -> bool:
+    """`analysed`: ids of "analyzing" runs whose analyze artifact is saved (analysis done, nothing moves them on)."""
     from app.api.routes import pg_migration
 
-    return (
-        any(r.status in _BUSY or (r.session_id and migration_state.is_running(r.session_id)) for r in runs)
-        or bool(pg_migration._copy_state["running"])
-    )
+    def _run_busy(r) -> bool:
+        if r.status == "analyzing" and r.id in analysed:
+            return bool(r.session_id and migration_state.is_running(r.session_id))
+        return r.status in _BUSY or bool(r.session_id and migration_state.is_running(r.session_id))
+
+    return any(_run_busy(r) for r in runs) or bool(pg_migration._copy_state["running"])
 
 
 class ConnectionsUpdate(BaseModel):
@@ -261,7 +264,9 @@ async def update_project_connections(project_id: str, body: ConnectionsUpdate) -
     async with async_session_factory() as db:
         project = await _project_or_404(db, project_id)
         runs = await MigrationRunRepository(db).list_by_project(project.id)
-        if _busy(runs):
+        repo = MigrationRunRepository(db)
+        analysed = {r.id for r in runs if r.status == "analyzing" and await repo.has_stage(r.id, "analyze")}
+        if _busy(runs, analysed):
             raise HTTPException(status_code=409, detail="This migration is running or paused: finish or stop it before changing its settings")
         old, _ = _stored(project)
         try:

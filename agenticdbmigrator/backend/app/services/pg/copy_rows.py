@@ -166,7 +166,7 @@ def _fixer(pg_type: str, src_type: str, ref: str | None, note: Callable[[str, st
 
 
 def _copy_table(src, pg: psycopg.Connection, tm: TableMapping, mapping: PgMapping, schema: str,
-                batch: int, truncate: bool, keys: dict) -> dict:
+                batch: int, truncate: bool, keys: dict, protect: dict | None = None) -> dict:
     cols = [c for c in tm.columns if c.dest]
     types = mapping.source_columns.get(tm.source, {})
     dcols = mapping.dest_columns.get(tm.dest, {})
@@ -179,6 +179,8 @@ def _copy_table(src, pg: psycopg.Connection, tm: TableMapping, mapping: PgMappin
 
     # Source NULL stays NULL. A stand-in is used only where the destination column is NOT NULL, and reported.
     dest_pk, src_pk = keys["dest_pk"].get(tm.dest), keys["src_pk"].get(tm.source)
+    protect = protect or {}
+    prots = [protect.get(f"{tm.source}.{c.source}") for c in cols]  # the approved PII protection, if any
     fixers = []
     for c in cols:
         d = dcols.get(c.dest)
@@ -233,6 +235,8 @@ def _copy_table(src, pg: psycopg.Connection, tm: TableMapping, mapping: PgMappin
                     for i, (fx, stand_in, d) in enumerate(fixers):
                         if fx:
                             row[i] = fx(row[i])
+                        if prots[i] and row[i] is not None:  # NULL stays NULL; protect after type conversion
+                            row[i] = prots[i](row[i])
                         if row[i] is None and stand_in:
                             row[i] = stand_in[0]()
                             note(d, stand_in[1], "value was NULL, destination is NOT NULL")
@@ -304,9 +308,11 @@ def copy_rows(
     mapping: PgMapping, source_tables: list[TableMetadata], source_url: str, cfg: PgConfig,
     *, truncate: bool = False, batch: int = BATCH, progress: dict | None = None,
     skip: dict[str, int] | None = None, should_stop: Callable[[], bool] = lambda: False,
+    protect: dict | None = None,
 ) -> dict:
     """Copy every approved table. Returns {table: {status, rows|error}}; also updates `progress` live.
 
+    `protect` maps "<source table>.<source column>" to the function that masks/hashes/encrypts that PII column (pii.protectors).
     `skip` maps already-loaded tables to their row counts (a resumed run keeps them as done instead of
     hitting "destination table is not empty"). `should_stop` is checked before each table: the table in
     flight finishes (one transaction), the rest stay "pending" so a resume can pick them up.
@@ -339,7 +345,7 @@ def copy_rows(
                 progress[name] = {"status": "running"}
                 try:
                     progress[name] = {"status": "done", **_copy_table(
-                        src, pg, approved[name], mapping, cfg.schema_name, batch, truncate, keys)}
+                        src, pg, approved[name], mapping, cfg.schema_name, batch, truncate, keys, protect)}
                     pg.commit()
                 except Exception as exc:  # keep going: other tables are independent of this failure
                     pg.rollback()

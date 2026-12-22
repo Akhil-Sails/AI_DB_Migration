@@ -1,3 +1,4 @@
+import { HttpClient } from '@angular/common/http';
 import { Component, computed, inject, input, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { PipelineService } from '../../../core/services/pipeline.service';
@@ -6,6 +7,7 @@ import { SocketService } from '../../../core/services/socket.service';
 import { ActiveMigrationService } from '../../../core/services/active-migration.service';
 import { DashboardService } from '../../../features/dashboard/dashboard.service';
 import { PipelineStage } from '../../models/pipeline-state.model';
+import { environment } from '../../../../environments/environment';
 
 const ORDER: PipelineStage[] = [
   'CONNECT', 'ANALYZE', 'CODE_INSIGHT', 'CODE_INSIGHT_REVIEW', 'CODE_INSIGHT_REVIEWED', 'CLARIFY',
@@ -76,7 +78,13 @@ export class RunningStepComponent {
   private socket = inject(SocketService);
   private destination = inject(DestinationService);
 
-  private readonly order = computed(() => (this.destination.engine() === 'postgresql' ? PG_ORDER : ORDER));
+  private http = inject(HttpClient);
+  // PostgreSQL has the Code Insight step only when the settings name a repository (same rule as the stepper).
+  private readonly codeInsightOn = signal(false);
+  private readonly order = computed(() => {
+    if (this.destination.engine() !== 'postgresql') return ORDER;
+    return this.codeInsightOn() ? PG_ORDER.flatMap((s) => (s === 'ANALYZE' ? [s, 'CODE_INSIGHT' as PipelineStage] : [s])) : PG_ORDER;
+  });
   readonly total = computed(() => this.order().length);
   private files = signal<{ done: number; total: number } | null>(null);
 
@@ -139,6 +147,10 @@ export class RunningStepComponent {
   });
 
   constructor() {
+    this.http.get<{ data: { repo_path: string; enabled: boolean } }>(`${environment.apiUrl}/api/settings/code-insight`).subscribe({
+      next: (r) => this.codeInsightOn.set(!!r.data?.enabled && !!r.data?.repo_path?.trim()),
+      error: () => this.codeInsightOn.set(false),
+    });
     this.socket.on<{ files_processed: number; total: number }>('code_insight:progress')
       .pipe(takeUntilDestroyed())
       .subscribe((e) => this.files.set({ done: e.files_processed, total: e.total }));

@@ -29,7 +29,7 @@ def pg_stage() -> str:
     reviews it and approves it, all in the PostgreSQL panel. Each step is recorded in mapping_store, so the
     stage follows the work (and returns to Compare when the destination changes) instead of a graph pause.
     """
-    from app.services.pg import mapping_store
+    from app.services.pg import mapping_store, pii
     from app.services.pg.config import get_pg_config
 
     cfg = get_pg_config()
@@ -42,7 +42,7 @@ def pg_stage() -> str:
     if done.get("proposed") != cfg.key or m is None:
         return "MAP"
     if mapping_store.is_approved(m, cfg.key):
-        return "MIGRATE"
+        return "MIGRATE" if pii.is_approved(m) else "APPROVE"  # the PII review comes before the load
     return "APPROVE" if m.summary()["ready"] else "REVIEW"
 
 
@@ -90,6 +90,8 @@ async def resolve_stage(session_id: str) -> str | None:
         return run.current_stage
     # Past Analyze (a PostgreSQL run ends there; older sessions may sit in an Elasticsearch stage).
     analysing = graph_stage in (None, "CONNECT") or (graph_stage == "ANALYZE" and bool(snapshot and snapshot.next))
+    if pg and graph_stage in ("CODE_INSIGHT", "CODE_INSIGHT_REVIEW"):
+        return graph_stage  # PostgreSQL keeps Code Insight when a repository is configured
     if not analysing and pg:
         return pg_stage()
     if graph_stage in _OUT_OF_BAND_STAGES:

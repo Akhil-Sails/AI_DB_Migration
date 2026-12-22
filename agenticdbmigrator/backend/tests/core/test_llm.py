@@ -39,7 +39,8 @@ CLUSTER_METADATA = {
 }
 
 
-def test_get_llm_returns_chatgroq_for_groq_provider() -> None:
+def test_get_llm_returns_chatgroq_for_groq_provider(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(settings, "LLM_API_KEY", "test-key")
     with patch("langchain_groq.ChatGroq") as mock_chatgroq:
         mock_chatgroq.return_value = MagicMock(name="ChatGroqInstance")
         llm = get_llm()

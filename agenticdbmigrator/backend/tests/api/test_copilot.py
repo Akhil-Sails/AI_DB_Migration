@@ -1,3 +1,5 @@
+from unittest.mock import AsyncMock, MagicMock, patch
+
 import pytest
 from sqlalchemy import text
 from httpx import AsyncClient
@@ -12,6 +14,14 @@ async def test_copilot_performs_no_mutations(async_client: AsyncClient, db_sessi
     Guardrail A.4: The copilot path performs no mutations.
     """
     app.dependency_overrides[get_db] = lambda: db_session
+    # no live provider: stub the client and the background streaming task
+    with patch("app.api.routes.copilot.get_llm", return_value=MagicMock()), patch(
+        "app.api.routes.copilot.stream_response", AsyncMock()
+    ):
+        await _body(async_client, db_session)
+
+
+async def _body(async_client, db_session):
     try:
         test_session_id = "test-session-123"
         

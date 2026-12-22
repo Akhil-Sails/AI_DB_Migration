@@ -9,10 +9,10 @@ from collections.abc import Callable
 import psycopg
 
 from app.models.schemas import TableMetadata
-from app.services.pg import ddl, schema_reader
+from app.services.pg import ddl, pii, schema_reader
 from app.services.pg.config import PgConfig
 from app.services.pg.mapping import PgMapping, _col_info, apply_edit
-from app.services.pg.type_map import to_snake
+from app.services.pg.type_map import to_name
 
 
 def _run_ddl(cfg: PgConfig, script: str) -> None:
@@ -30,7 +30,11 @@ def ensure_generated_tables(m: PgMapping, source: list[TableMetadata], cfg: PgCo
     src = {t.name: t for t in source}
     picks = [src[t.source] for t in m.tables if t.status == "approved" and t.dest and t.dest not in existing and t.source in src]
     if picks:
-        run_ddl(cfg, ddl.generate_ddl(picks, cfg.schema_name))
+        dest = {t.source: t.dest for t in m.tables}
+        stale = [s.name for s in picks if to_name(s.name, cfg.naming) != dest[s.name]]
+        if stale:  # the tables would be created under other names than the mapping says: refuse, not half-copy
+            raise ValueError(f"The naming option changed after the mapping was proposed ({', '.join(stale[:3])}…): propose the mapping again")
+        run_ddl(cfg, ddl.generate_ddl(picks, cfg.schema_name, naming=cfg.naming, as_text=pii.text_columns(m)))
     return len(picks)
 
 
@@ -46,7 +50,7 @@ def create_missing_tables(
     out: list[dict] = []
     picks: list[TableMetadata] = []
     for n in dict.fromkeys(names):
-        t, d = by.get(n), to_snake(n)
+        t, d = by.get(n), to_name(n, cfg.naming)
         why = ("unknown source table" if not t or n not in src
                else f"already mapped to '{t.dest}'" if t.dest
                else f"destination table '{d}' already exists or is taken; map it by hand" if d in taken else "")
@@ -58,10 +62,10 @@ def create_missing_tables(
     if not picks:
         return out
 
-    run_ddl(cfg, ddl.generate_ddl(picks, cfg.schema_name))
+    run_ddl(cfg, ddl.generate_ddl(picks, cfg.schema_name, naming=cfg.naming))
     created = {t.name: t for t in read(cfg)}
     for s in picks:
-        d = to_snake(s.name)
+        d = to_name(s.name, cfg.naming)
         if d not in created:  # e.g. an identifier over 63 chars that PostgreSQL truncated
             out.append({"source": s.name, "ok": False, "detail": f"'{d}' not found in the destination after creation"})
             continue

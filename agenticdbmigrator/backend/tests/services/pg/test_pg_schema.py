@@ -81,7 +81,7 @@ def test_ddl_snake_case_pk_fk_and_exclude():
         table("dbo.Orders_old", col("Id", "int")),
     ]
     sql = generate_ddl(src, exclude={"dbo.Orders_old"})
-    assert 'CREATE TABLE IF NOT EXISTS "public"."customers"' in sql and '"photo" bytea' in sql
-    assert 'PRIMARY KEY ("order_id")' in sql
-    assert 'ALTER TABLE "public"."orders" ADD FOREIGN KEY ("customer_id") REFERENCES "public"."customers" ("customer_id");' in sql
+    assert 'CREATE TABLE IF NOT EXISTS "public"."customers"' in sql and '"Photo" bytea' in sql
+    assert 'PRIMARY KEY ("OrderId")' in sql
+    assert 'ALTER TABLE "public"."orders" ADD FOREIGN KEY ("CustomerId") REFERENCES "public"."customers" ("CustomerId");' in sql
     assert "orders_old" not in sql

@@ -169,3 +169,89 @@ def test_milestones_survive_a_corrupt_progress_file(tmp_path, monkeypatch):
     assert ms.milestones() == {}
     ms.mark("approved", "x")
     assert ms.milestones() == {"approved": "x"}
+
+
+def test_converted_pairs_do_not_block_approval_but_real_losses_do():
+    from app.services.pg.mapping import ColumnMapping, TableMapping, PgMapping
+    from app.services.pg.type_map import compare_types
+
+    level, why = compare_types("int", "boolean")
+    assert level == "lossy"
+    m = PgMapping(destination_schema_exists=True, source_columns={}, dest_columns={}, tables=[
+        TableMapping(source="a", dest="a", status="approved", columns=[ColumnMapping(source="x", dest="x", type_level=level, issues=[why])]),
+        TableMapping(source="b", dest="b", status="approved", columns=[ColumnMapping(source="y", dest="y", type_level="lossy", issues=["destination numeric precision or scale is smaller than source"])]),
+    ])
+    assert list(m.issues()) == ["b"]
+
+
+def test_graph_keeps_code_insight_for_postgresql_only_with_a_repository(monkeypatch):
+    from langgraph.graph import END
+
+    from app.agents import graph
+    from app.models.schemas import CodeInsightConfig
+    from app.services import connection_config
+
+    pg = {"target_engine": "postgresql"}
+    monkeypatch.setattr(connection_config, "get_code_insight_config", lambda: CodeInsightConfig(repo_path="https://git/x"))
+    assert graph._route_after_analyze(pg) == "code_insight"
+    assert graph._route_after_code_insight({**pg, "current_stage": "CODE_INSIGHT"}) == "code_insight"
+    assert graph._route_after_code_insight({**pg, "current_stage": "CODE_INSIGHT_REVIEWED"}) == END
+    monkeypatch.setattr(connection_config, "get_code_insight_config", lambda: CodeInsightConfig(repo_path=" "))
+    assert graph._route_after_analyze(pg) == END
+
+
+def test_naming_conventions_for_generated_names():
+    from app.services.pg.ddl import generate_ddl
+    from app.services.pg.type_map import to_name
+
+    assert [to_name("dbo.iVerifyCase", c) for c in ("snake", "camel", "pascal", "keep")] == [
+        "i_verify_case", "iVerifyCase", "IVerifyCase", "iVerifyCase"]
+    assert to_name("TATReport", "camel") == "tatReport" and to_name("last name", "pascal") == "LastName"
+    t = table("dbo.OrderItem", col("OrderId", "int", False, True), col("UnitPrice", "decimal(9,2)"))
+    ddl = generate_ddl([t], "public", naming="camel")
+    assert '"orderItem"' in ddl and '"OrderId"' in ddl and '"UnitPrice"' in ddl  # tables follow the naming, columns keep the source spelling
+    assert '"order_item"' in generate_ddl([t])  # default unchanged
+
+
+async def test_generated_mapping_uses_the_chosen_naming():
+    m = await propose_mapping(SRC, [], naming="pascal")
+    t = next(x for x in m.tables if x.source == "dbo.Customers")
+    assert t.dest == "Customers" and [c.dest for c in t.columns] == ["CustomerId", "FullName", "Phone"]
+
+
+async def test_naming_endpoint_saves_and_drops_a_generated_proposal(tmp_path, monkeypatch):
+    import json
+
+    from app.api.routes import pg_migration as r
+    from app.services.pg import config, mapping_store
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(config, "_PATH", tmp_path / "pg_config.json")
+    monkeypatch.setattr(mapping_store, "_PATH", tmp_path / "pg_mapping.json")
+    monkeypatch.setattr(mapping_store, "_PROGRESS", tmp_path / "pg_progress.json")
+    monkeypatch.setattr(r.project_config, "active_id", lambda: None)
+    monkeypatch.setattr(r.schema_reader, "read_destination", lambda _cfg: [])
+    mapping_store.save_mapping(await propose_mapping(SRC, []))
+    mapping_store.mark("proposed", "k")
+    mapping_store.mark("compared", "k")
+    out = await r.put_naming(r.NamingRequest(naming="camel"))
+    assert json.loads(out.body)["data"] == {"naming": "camel", "reset": True}
+    assert config.get_pg_config().naming == "camel"
+    assert mapping_store.load_mapping() is None and mapping_store.milestones() == {"compared": "k"}
+    monkeypatch.setattr(r.schema_reader, "read_destination", lambda _cfg: DST)
+    assert (await r.put_naming(r.NamingRequest(naming="pascal"))).status_code == 409
+
+
+async def test_a_mapping_is_only_visible_for_the_destination_it_was_proposed_for(tmp_path, monkeypatch):
+    from app.services.pg import mapping_store
+    from app.services.pg.config import PgConfig
+
+    monkeypatch.setattr(mapping_store, "_PATH", tmp_path / "pg_mapping.json")
+    monkeypatch.setattr(mapping_store, "_PROGRESS", tmp_path / "pg_progress.json")
+    a, b = PgConfig(host="h", database="a"), PgConfig(host="h", database="b")
+    monkeypatch.setattr("app.services.pg.config.get_pg_config", lambda: a)
+    mapping_store.save_mapping(await propose_mapping(SRC, DST))
+    mapping_store.mark("proposed", a.key)
+    assert mapping_store.load_mapping() is not None
+    monkeypatch.setattr("app.services.pg.config.get_pg_config", lambda: b)
+    assert mapping_store.load_mapping() is None  # a new migration starts without the old tables and approvals

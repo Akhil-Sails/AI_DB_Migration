@@ -36,6 +36,7 @@ from app.models.schemas import (
 from app.repositories.action_items import ActionItemRepository
 from app.repositories.mapping_versions import MappingVersionRepository
 from app.repositories.migration_checkpoint import MigrationCheckpointRepository
+from app.repositories.migration_runs import MigrationRunRepository
 from app.repositories.validation_reports import ValidationReportRepository
 from app.services import migration_engine, migration_state
 from app.services.migration_engine import TableMigrationPlan
@@ -315,6 +316,10 @@ async def test_happy_path_settings_to_validation_report(
         assert any(c.args[1]["action_item_id"] == "mapping-1" for c in status_changed_calls)
 
         # ── 11-14. Developer starts the migration — runs for real against the SQLite "source" DB
+        # /start needs the session's MigrationRun (the route returns 404 without it).
+        await MigrationRunRepository(db_session).create_run(source="direct", session_id=session_id, status="created")
+        await db_session.commit()
+
         start_resp = await client.post("/api/migration/start", json={"session_id": session_id})
         assert start_resp.status_code == 202
 

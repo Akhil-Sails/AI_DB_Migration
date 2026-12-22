@@ -5,6 +5,7 @@
 **/.agenticdbmigrator/pg_config.json
 **/.agenticdbmigrator/projects/
 **/.agenticdbmigrator/pg_mapping.json
+**/.agenticdbmigrator/pg_pii.json
 **/.agenticdbmigrator/gcp-credentials.json
 **/.agenticdbmigrator/*credentials*.json
 
@@ -46,3 +47,6 @@ Thumbs.db
 *.db-shm
 *.db-wal
 __pycache__/
+**/.agenticdbmigrator/pii.key
+**/.agenticdbmigrator/pii.keys.json
+**/.agenticdbmigrator/pii_manifest.json

@@ -5,8 +5,11 @@ from pathlib import Path
 import socketio
 from alembic import command as alembic_command
 from alembic.config import Config as AlembicConfig
-from fastapi import Depends, FastAPI
+from fastapi import Depends, FastAPI, Request
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from loguru import logger
 
 from app.api.routes import (
@@ -100,6 +103,15 @@ app = FastAPI(
     lifespan=lifespan,
     dependencies=[Depends(activate_request_scope)],
 )
+
+
+
+@app.exception_handler(RequestValidationError)
+async def _validation_error_without_input(_: Request, exc: RequestValidationError) -> JSONResponse:
+    # FastAPI's default 422 echoes the submitted body (`input`), which can carry passwords/keys.
+    errors = [{k: v for k, v in e.items() if k not in ("input", "ctx")} for e in exc.errors()]
+    return JSONResponse(status_code=422, content={"detail": jsonable_encoder(errors)})
+
 
 app.add_middleware(
     CORSMiddleware,

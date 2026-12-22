@@ -20,6 +20,7 @@ from app.main import app
 from app.models.schemas import MappingVersionCreate
 from app.repositories.mapping_versions import MappingVersionRepository
 from app.repositories.migration_checkpoint import MigrationCheckpointRepository
+from app.repositories.migration_runs import MigrationRunRepository
 from app.services import migration_engine, migration_state
 from app.services.migration_engine import TableMigrationPlan
 
@@ -109,6 +110,8 @@ async def test_pause_mid_table_then_resume_completes_without_duplicates(
     await mapping_repo.create(MappingVersionCreate(
         mapping_id="mapping-1", session_id=session_id, version_number=1, content={}, status="approved",
     ))
+    # /start needs the session's MigrationRun (the route returns 404 without it).
+    await MigrationRunRepository(db_session).create_run(source="direct", session_id=session_id, status="created")
     await db_session.commit()
 
     mock_sio = MagicMock()

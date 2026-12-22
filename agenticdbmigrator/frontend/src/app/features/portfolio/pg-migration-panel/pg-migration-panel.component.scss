@@ -36,3 +36,10 @@ tr.sel > td { background: #ddf4ff; }
 
 .blocking { margin: 6px 0; padding-left: 18px; font-size: 12px; max-height: 160px; overflow: auto; }
 .bad { color: #cf222e; }
+
+.dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-left: 4px; &.ok { background: #1a7f37; } &.todo { background: #bf8700; } }
+
+
+.cfgs { align-items: flex-start; }
+.cfg { border-color: #d0d7de; background: #f6f8fa; display: flex; flex-direction: column; gap: 6px; min-width: 260px; max-width: 360px; label { display: flex; flex-direction: column; gap: 2px; font-size: 13px; } label.inl { flex-direction: row; align-items: center; gap: 6px; } input[type=text], input[type=password], select { padding: 4px 6px; } }
+.mk { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: 12px; label { display: inline-flex; align-items: center; gap: 4px; } input[type=number] { width: 3.5em; } input[type=text] { width: 2em; text-align: center; } }

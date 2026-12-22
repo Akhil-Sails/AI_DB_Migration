@@ -10,7 +10,27 @@ _PROGRESS = Path(".agenticdbmigrator") / "pg_progress.json"
 
 
 def load_mapping() -> PgMapping | None:
-    return PgMapping.model_validate_json(_PATH.read_text(encoding="utf-8")) if _PATH.exists() else None
+    """The saved mapping, but only for the destination it was proposed for.
+
+    One mapping file serves the whole app, so a new migration (another destination) must not inherit the
+    previous migration's tables, approvals and "ready" state.
+    """
+    if not _PATH.exists():
+        return None
+    from app.services.pg.config import get_pg_config
+
+    cfg = get_pg_config()
+    if cfg.configured and milestones().get("proposed") != cfg.key:
+        return None
+    return PgMapping.model_validate_json(_PATH.read_text(encoding="utf-8"))
+
+
+def clear() -> None:
+    """Forget the mapping and what was done with it (compare/propose/approve): the next step is Propose again."""
+    _PATH.unlink(missing_ok=True)
+    tmp = _PROGRESS.with_suffix(".tmp")
+    tmp.write_text(json.dumps({k: v for k, v in milestones().items() if k == "compared"}, indent=1), encoding="utf-8")
+    tmp.replace(_PROGRESS)
 
 
 def save_mapping(m: PgMapping) -> None:

@@ -31,19 +31,21 @@ async def test_join_validations_repository(db_session):
     # get_all
     all_findings = await repo.get_all(session_id)
     assert len(all_findings) == 1
-    assert all_findings[0].id == "hash1"
+    # ids are session-scoped hashes of finding_id (see _scoped_id), not the bare finding_id
+    fid = all_findings[0].id
+    assert fid != "hash1"
     
     # get_by_id
-    finding = await repo.get_by_id("hash1", session_id)
+    finding = await repo.get_by_id(fid, session_id)
     assert finding is not None
     assert finding.status == "unreviewed"
     
     # update_status
-    await repo.update_status("hash1", session_id, "accepted_fix")
+    await repo.update_status(fid, session_id, "accepted_fix")
     count_after = await repo.count_unresolved_critical(session_id)
     assert count_after == 0
     
-    finding = await repo.get_by_id("hash1", session_id)
+    finding = await repo.get_by_id(fid, session_id)
     assert finding.status == "accepted_fix"
     
     # delete_for_session

@@ -32,12 +32,13 @@
         <span class="cc-header-card__label">Exceptions</span>
         <span class="cc-header-card__value">{{ tablesExceptions() }}</span>
       </div>
+      }
+      <!-- Also PostgreSQL: Code Insight's join warnings are the one Elasticsearch review it keeps -->
       @if (stageTaskTitle(); as title) {
         <button class="cc-header-card cc-header-card--action" (click)="openStageTaskModal()">
           <span class="cc-header-card__label">⚡ Action Needed</span>
           <span class="cc-header-card__value cc-header-card__value--sm">{{ title }}</span>
         </button>
-      }
       }
     </div>
     <div class="cc-header__right">

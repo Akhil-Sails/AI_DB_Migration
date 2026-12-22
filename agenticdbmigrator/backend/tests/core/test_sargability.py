@@ -1,8 +1,13 @@
+import os
+
 import pytest
 from app.core.llm import get_llm
 from app.services.migration_engine import _seek_where
 
-pytestmark = pytest.mark.asyncio
+pytestmark = [
+    pytest.mark.asyncio,
+    pytest.mark.skipif(not os.environ.get("RUN_LIVE_LLM"), reason="calls a live LLM; set RUN_LIVE_LLM=1"),
+]
 
 async def run_sargability_review(sql_where_clause: str) -> bool:
     """Agentic reviewer that checks if a WHERE clause is seek-friendly."""

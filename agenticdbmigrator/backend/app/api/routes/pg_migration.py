@@ -1,14 +1,15 @@
 """PostgreSQL target endpoints (additive; independent of the Elasticsearch migration routes)."""
 
 import asyncio
+from typing import Literal
 
 from fastapi import APIRouter
 from fastapi.responses import JSONResponse, PlainTextResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, SecretStr
 
 from app.core.tasks import spawn
 from app.services import connection_config, project_config
-from app.services.pg import connection, ddl, mapping, mapping_llm, mapping_store, schema_compare, schema_reader
+from app.services.pg import connection, ddl, mapping, mapping_llm, mapping_store, pii, schema_compare, schema_reader
 from app.services.pg.config import PgConfig, get_pg_config, set_pg_config
 from app.services.pg.copy_rows import copy_rows
 from app.services.pg.validate_rows import count_rows
@@ -56,8 +57,41 @@ async def get_connection() -> JSONResponse:
 
 @router.put("/connection")
 async def put_connection(cfg: PgConfig) -> JSONResponse:
+    keep = {}
     if not cfg.password:  # blank means "keep the stored password", as the SQL Server settings do
-        cfg = cfg.model_copy(update={"password": get_pg_config().password})
+        keep["password"] = get_pg_config().password
+    if "naming" not in cfg.model_fields_set:  # forms that do not know the option must not reset it
+        keep["naming"] = get_pg_config().naming
+    return _save_cfg(cfg.model_copy(update=keep))
+
+
+class NamingRequest(BaseModel):
+    naming: Literal["snake", "camel", "pascal", "keep"]
+
+
+@router.put("/naming")
+async def put_naming(req: NamingRequest) -> JSONResponse:
+    """Spelling of the tables and columns the copy creates. Only before creation: a generated proposal is dropped."""
+    cfg = get_pg_config()
+    if req.naming == cfg.naming:
+        return JSONResponse({"data": {"naming": cfg.naming, "reset": False}})
+    m = mapping_store.load_mapping()
+    reset = m is not None
+    try:  # the destination itself decides, not the stored mapping: tables may have been created since it was proposed
+        has_tables = bool(await _in_thread(schema_reader.read_destination, cfg))
+    except Exception as exc:
+        return _err(f"Could not read the destination: {str(exc).splitlines()[0][:200]}", 502)
+    if has_tables:
+        return _err("The destination already has tables: names come from them, not from a naming option", 409)
+    if _copy_state["running"]:
+        return _err("A copy is running: wait for it to finish", 409)
+    resp = _save_cfg(cfg.model_copy(update={"naming": req.naming}))
+    if reset:  # names were generated with the old spelling: propose again
+        mapping_store.clear()
+    return resp if resp.status_code != 200 else JSONResponse({"data": {"naming": req.naming, "reset": reset}})
+
+
+def _save_cfg(cfg: PgConfig) -> JSONResponse:
     if (pid := project_config.active_id()) and (own := project_config.load(pid)) is not None:
         if _copy_state["running"]:
             return _err("A copy is running: wait for it to finish before changing the destination")
@@ -109,7 +143,7 @@ async def generate(req: ExcludeRequest):
         source = await _source_tables()
     except SourceUnavailable as exc:
         return _err(str(exc), 502)
-    return PlainTextResponse(ddl.generate_ddl(source, get_pg_config().schema_name, set(req.exclude)))
+    return PlainTextResponse(ddl.generate_ddl(source, get_pg_config().schema_name, set(req.exclude), get_pg_config().naming))
 
 
 # ── mapping ────────────────────────────────────────────────────────────────
@@ -166,7 +200,7 @@ async def propose_mapping(req: ProposeRequest) -> JSONResponse:
             suggest_t, suggest_c, info = mapping_llm.make_suggesters("pg-mapping")
         except Exception as exc:  # bad/missing key etc.: fall back to deterministic only
             skipped = f"{type(exc).__name__}: {str(exc)[:200]}"
-    m = await mapping.propose_mapping(source, dest, mapping_store.load_mapping(), suggest_t, suggest_c)
+    m = await mapping.propose_mapping(source, dest, mapping_store.load_mapping(), suggest_t, suggest_c, cfg.naming)
     if info:
         m.llm = {"used": True, "skipped_reason": None, **info}
     else:
@@ -223,6 +257,8 @@ async def finalize_mapping(req: FinalizeRequest) -> JSONResponse:
         return _err("No mapping yet; call /api/pg/mapping/propose first", 404)
     if not m.summary()["ready"]:
         return _err("Approve or exclude every table before approving the mapping", 409)
+    if not any(t.status == "approved" for t in m.tables):
+        return _err("Every table is excluded: include at least one table to migrate", 409)
     issues = m.issues()
     if issues and not req.accept_warnings:
         return JSONResponse({"error": f"{len(issues)} table(s) are likely to fail loading", "blocking": [
@@ -283,7 +319,116 @@ async def seed_legacy(req: SeedRequest) -> JSONResponse:
     return JSONResponse({"data": {"results": results, "applied": sum(r["applied"] for r in results), "summary": m.summary()}})
 
 
+# ── PII review: found by column name, corrected and approved by the person, then applied during the copy ──
+
+class PiiChange(BaseModel):
+    keys: list[str]
+    pii: bool | None = None
+    category: str | None = None
+    method: str | None = None
+    mask: dict | None = None  # masking rule, valid when the column's method is mask
+
+
+class PiiSettings(BaseModel):
+    """Algorithm and key reference of hash or encrypt. `key` is write-only: it is stored, never returned or logged."""
+    method: str
+    algorithm: str | None = None
+    key_source: str | None = None
+    env: str | None = None
+    file: str | None = None
+    vault_url: str | None = None
+    secret_name: str | None = None
+    nonce: str | None = None
+    per_column: bool | None = None
+    key: SecretStr | None = None
+
+
+class PiiApprove(BaseModel):
+    accept_unprotected: bool = False  # approve although some PII columns are kept as they are
+
+
+@router.get("/pii")
+async def get_pii() -> JSONResponse:
+    m, cfg = mapping_store.load_mapping(), _configured()
+    if not m:
+        return _err("No mapping yet; call /api/pg/mapping/propose first", 404)
+    rs = pii.rows(m)
+    return JSONResponse({"data": {
+        "rows": rs, "summary": pii.summary(rs), "approved": pii.is_approved(m),
+        "mapping_approved": bool(cfg and mapping_store.is_approved(m, cfg.key)),
+        "methods": pii.METHODS, "categories": pii.CATEGORIES,
+        "settings": {x: pii.status(x) for x in ("hash", "encrypt")}, "key_problems": pii.key_problems(m),
+        "options": {"hash_algorithms": pii.HASH_ALGORITHMS, "encrypt_algorithms": pii.ENCRYPT_ALGORITHMS,
+                    "key_sources": pii.KEY_SOURCES, "nonce_modes": pii.NONCE_MODES,
+                    "mask_presets": pii.MASK_PRESETS, "mask_limits": pii.MASK_LIMITS},
+    }})
+
+
+@router.patch("/pii")
+async def change_pii(req: PiiChange) -> JSONResponse:
+    m = mapping_store.load_mapping()
+    if not m:
+        return _err("No mapping yet; call /api/pg/mapping/propose first", 404)
+    try:
+        pii.update(m, req.keys, req.pii, req.category, req.method, req.mask)
+    except ValueError as exc:
+        return _err(str(exc), 422)
+    rs = pii.rows(m)
+    return JSONResponse({"data": {"rows": [r for r in rs if r["key"] in set(req.keys)], "summary": pii.summary(rs),
+                                  "approved": pii.is_approved(m), "key_problems": pii.key_problems(m)}})
+
+
+@router.put("/pii/settings")
+async def change_pii_settings(req: PiiSettings) -> JSONResponse:
+    """Set the algorithm and key reference for hash or encrypt. Nothing in the response or the logs contains a key."""
+    m = mapping_store.load_mapping()
+    if not m:
+        return _err("No mapping yet; call /api/pg/mapping/propose first", 404)
+    changes = req.model_dump(exclude={"method", "key"})
+    try:
+        pii.set_settings(req.method, changes, req.key.get_secret_value() if req.key else None)
+    except ValueError as exc:
+        return _err(str(exc), 422)
+    return JSONResponse({"data": {"settings": {x: pii.status(x) for x in ("hash", "encrypt")},
+                                  "approved": pii.is_approved(m), "key_problems": pii.key_problems(m)}})
+
+
+@router.get("/pii/manifest")
+async def get_pii_manifest() -> JSONResponse:
+    """What was protected and where each key lives (a reference and a fingerprint, never a key), written at approval."""
+    return JSONResponse({"data": pii.manifest()})
+
+
+@router.post("/pii/approve")
+async def approve_pii(req: PiiApprove) -> JSONResponse:
+    """The mandatory step before the load: every PII classification and its protection method are confirmed."""
+    cfg, m = _configured(), mapping_store.load_mapping()
+    if not cfg or not m:
+        return _err("PostgreSQL connection and a mapping are required", 409)
+    if not mapping_store.is_approved(m, cfg.key):
+        return _err("Approve the mapping first (Mapping review tab)", 409)
+    rs = pii.rows(m)
+    if bad := pii.problems([r for r in rs if r["pii"]]):
+        return JSONResponse({"error": f"{len(bad)} column(s) have a method that does not fit the destination column", "blocking": bad}, status_code=409)
+    if kp := pii.key_problems(m):
+        return JSONResponse({"error": "A key for the chosen protection cannot be used: " + "; ".join(f"{k['method']}: {k['problem']}" for k in kp),
+                             "key_problems": kp}, status_code=409)
+    s = pii.summary(rs)
+    if s["unprotected"] and not req.accept_unprotected:
+        return JSONResponse({"error": f"{s['unprotected']} PII column(s) are set to Keep as is", "unprotected": s["unprotected"]}, status_code=409)
+    key_created = pii.approve(m)
+    return JSONResponse({"data": {"approved": True, "summary": s, "key_created": key_created}})
+
+
 _copy_state: dict = {"running": False, "tables": {}}
+
+
+def _for_destination(state: dict) -> dict:
+    """A copy/validate result belongs to the destination it ran against; another migration sees a clean slate."""
+    cfg = _configured()
+    if state.get("key") and cfg and state["key"] != cfg.key:
+        return {"running": False, "tables": {}}
+    return dict(state)
 
 
 class CopyRequest(BaseModel):
@@ -302,7 +447,9 @@ async def start_copy(req: CopyRequest) -> JSONResponse:
         return _err("Mapping is not ready: every table must be approved or excluded", 409)
     if not mapping_store.is_approved(m, cfg.key):
         return _err("Approve the mapping first (Mapping review tab)", 409)
-    _copy_state.update(running=True, tables={})  # claimed before the first await so two starts cannot both pass
+    if not pii.is_approved(m):
+        return _err("Review and approve the PII protection first (PII protection tab)", 409)
+    _copy_state.update(running=True, tables={}, key=cfg.key)  # claimed before the first await so two starts cannot both pass
     try:
         source = await _source_tables()
     except SourceUnavailable as exc:
@@ -315,7 +462,7 @@ async def start_copy(req: CopyRequest) -> JSONResponse:
         try:  # blocking pyodbc/psycopg work stays off the event loop
             await _in_thread(lambda: ensure_generated_tables(m, source, cfg))
             await _in_thread(lambda: copy_rows(m, source, url, cfg, truncate=req.truncate,
-                                               progress=_copy_state["tables"]))
+                                               progress=_copy_state["tables"], protect=pii.protectors(m)))
         except Exception as exc:  # connection/TRUNCATE failures happen before any table starts
             _copy_state["error"] = str(exc).splitlines()[0][:300]
         finally:
@@ -342,7 +489,9 @@ async def copy_and_wait(truncate: bool = False, on_progress=None, skip: dict[str
         raise RuntimeError("PostgreSQL mapping is not ready: every table must be approved or excluded")
     if not mapping_store.is_approved(m, cfg.key):
         raise RuntimeError("PostgreSQL mapping is not approved: use the Approve step in the PostgreSQL panel")
-    _copy_state.update(running=True, tables={})
+    if not pii.is_approved(m):
+        raise RuntimeError("PII protection is not approved: use the PII protection tab in the PostgreSQL panel")
+    _copy_state.update(running=True, tables={}, key=cfg.key)
     _copy_state.pop("error", None)
     try:
         source = await _source_tables()
@@ -353,7 +502,8 @@ async def copy_and_wait(truncate: bool = False, on_progress=None, skip: dict[str
 
     def _run():
         ensure_generated_tables(m, source, cfg)
-        return copy_rows(m, source, url, cfg, truncate=truncate, progress=_copy_state["tables"], skip=skip, should_stop=should_stop)
+        return copy_rows(m, source, url, cfg, truncate=truncate, progress=_copy_state["tables"], skip=skip, should_stop=should_stop,
+                         protect=pii.protectors(m))
 
     task = asyncio.ensure_future(_in_thread(_run))
     try:
@@ -372,7 +522,7 @@ async def copy_and_wait(truncate: bool = False, on_progress=None, skip: dict[str
 
 @router.get("/copy/status")
 async def copy_status() -> JSONResponse:
-    return JSONResponse({"data": dict(_copy_state)})
+    return JSONResponse({"data": _for_destination(_copy_state)})
 
 
 @router.get("/mapping/crosswalk")
@@ -412,7 +562,7 @@ async def start_validate(req: ValidateRequest) -> JSONResponse:
         return _err("PostgreSQL connection and an approved mapping are required", 409)
     if not mapping_store.is_approved(m, cfg.key):
         return _err("Approve the mapping first (Mapping review tab)", 409)
-    _validate_state.update(running=True, tables={})
+    _validate_state.update(running=True, tables={}, key=cfg.key)
     _validate_state.pop("error", None)
     url = connection_config.get_sqlserver_url()
     if req.session_id:  # the stepper moves to Validate when the person starts it, not when the copy ends
@@ -448,4 +598,4 @@ async def start_validate(req: ValidateRequest) -> JSONResponse:
 
 @router.get("/validate/status")
 async def validate_status() -> JSONResponse:
-    return JSONResponse({"data": dict(_validate_state)})
+    return JSONResponse({"data": _for_destination(_validate_state)})

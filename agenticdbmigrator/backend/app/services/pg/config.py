@@ -1,6 +1,7 @@
 """PostgreSQL target connection config, persisted beside runtime_config.json."""
 
 import json
+from typing import Literal
 from pathlib import Path
 
 from pydantic import BaseModel, Field
@@ -16,6 +17,7 @@ class PgConfig(BaseModel):
     username: str = ""
     password: str = ""
     schema_name: str = "public"
+    naming: Literal["snake", "camel", "pascal", "keep"] = "snake"  # spelling of the tables the copy creates (columns keep the source spelling)
 
     @property
     def configured(self) -> bool:

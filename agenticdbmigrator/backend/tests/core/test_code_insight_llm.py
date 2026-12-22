@@ -196,5 +196,6 @@ def test_batch_payloads_empty_input() -> None:
     assert _batch_payloads([]) == []
 
 
-def test_batch_size_constant_is_50() -> None:
-    assert _CODE_INSIGHT_BATCH_SIZE == 50
+def test_batch_size_constant_is_5() -> None:
+    # Procedures per LLM call on the groq provider (app/core/llm.py); the test used to expect 50.
+    assert _CODE_INSIGHT_BATCH_SIZE == 5

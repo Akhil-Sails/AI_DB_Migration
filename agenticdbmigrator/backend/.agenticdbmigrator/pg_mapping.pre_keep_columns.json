@@ -1,0 +1,421 @@
+{
+ "destination_schema_exists": false,
+ "tables": [
+  {
+   "source": "dbo.Categories",
+   "dest": "categories",
+   "confidence": "generated",
+   "status": "approved",
+   "reason": "destination schema will be generated from the source",
+   "looks_like_backup": false,
+   "source_has_pk": true,
+   "columns": [
+    {
+     "source": "CategoryId",
+     "dest": "category_id",
+     "confidence": "generated",
+     "type_level": "exact",
+     "issues": []
+    },
+    {
+     "source": "Name",
+     "dest": "name",
+     "confidence": "generated",
+     "type_level": "exact",
+     "issues": []
+    }
+   ],
+   "dest_required_unmapped": []
+  },
+  {
+   "source": "dbo.Customers",
+   "dest": "customers",
+   "confidence": "generated",
+   "status": "approved",
+   "reason": "destination schema will be generated from the source",
+   "looks_like_backup": false,
+   "source_has_pk": true,
+   "columns": [
+    {
+     "source": "CustomerId",
+     "dest": "customer_id",
+     "confidence": "generated",
+     "type_level": "exact",
+     "issues": []
+    },
+    {
+     "source": "FullName",
+     "dest": "full_name",
+     "confidence": "generated",
+     "type_level": "exact",
+     "issues": []
+    },
+    {
+     "source": "Email",
+     "dest": "email",
+     "confidence": "generated",
+     "type_level": "exact",
+     "issues": []
+    },
+    {
+     "source": "City",
+     "dest": "city",
+     "confidence": "generated",
+     "type_level": "exact",
+     "issues": []
+    },
+    {
+     "source": "CreatedAt",
+     "dest": "created_at",
+     "confidence": "generated",
+     "type_level": "exact",
+     "issues": []
+    }
+   ],
+   "dest_required_unmapped": []
+  },
+  {
+   "source": "dbo.OrderItems",
+   "dest": "order_items",
+   "confidence": "generated",
+   "status": "approved",
+   "reason": "destination schema will be generated from the source",
+   "looks_like_backup": false,
+   "source_has_pk": true,
+   "columns": [
+    {
+     "source": "OrderItemId",
+     "dest": "order_item_id",
+     "confidence": "generated",
+     "type_level": "exact",
+     "issues": []
+    },
+    {
+     "source": "OrderId",
+     "dest": "order_id",
+     "confidence": "generated",
+     "type_level": "exact",
+     "issues": []
+    },
+    {
+     "source": "ProductId",
+     "dest": "product_id",
+     "confidence": "generated",
+     "type_level": "exact",
+     "issues": []
+    },
+    {
+     "source": "Quantity",
+     "dest": "quantity",
+     "confidence": "generated",
+     "type_level": "exact",
+     "issues": []
+    },
+    {
+     "source": "UnitPrice",
+     "dest": "unit_price",
+     "confidence": "generated",
+     "type_level": "exact",
+     "issues": []
+    }
+   ],
+   "dest_required_unmapped": []
+  },
+  {
+   "source": "dbo.Orders",
+   "dest": "orders",
+   "confidence": "generated",
+   "status": "approved",
+   "reason": "destination schema will be generated from the source",
+   "looks_like_backup": false,
+   "source_has_pk": true,
+   "columns": [
+    {
+     "source": "OrderId",
+     "dest": "order_id",
+     "confidence": "generated",
+     "type_level": "exact",
+     "issues": []
+    },
+    {
+     "source": "CustomerId",
+     "dest": "customer_id",
+     "confidence": "generated",
+     "type_level": "exact",
+     "issues": []
+    },
+    {
+     "source": "OrderDate",
+     "dest": "order_date",
+     "confidence": "generated",
+     "type_level": "exact",
+     "issues": []
+    },
+    {
+     "source": "Status",
+     "dest": "status",
+     "confidence": "generated",
+     "type_level": "exact",
+     "issues": []
+    },
+    {
+     "source": "Total",
+     "dest": "total",
+     "confidence": "generated",
+     "type_level": "exact",
+     "issues": []
+    }
+   ],
+   "dest_required_unmapped": []
+  },
+  {
+   "source": "dbo.Products",
+   "dest": "products",
+   "confidence": "generated",
+   "status": "approved",
+   "reason": "destination schema will be generated from the source",
+   "looks_like_backup": false,
+   "source_has_pk": true,
+   "columns": [
+    {
+     "source": "ProductId",
+     "dest": "product_id",
+     "confidence": "generated",
+     "type_level": "exact",
+     "issues": []
+    },
+    {
+     "source": "CategoryId",
+     "dest": "category_id",
+     "confidence": "generated",
+     "type_level": "exact",
+     "issues": []
+    },
+    {
+     "source": "Name",
+     "dest": "name",
+     "confidence": "generated",
+     "type_level": "exact",
+     "issues": []
+    },
+    {
+     "source": "Price",
+     "dest": "price",
+     "confidence": "generated",
+     "type_level": "exact",
+     "issues": []
+    },
+    {
+     "source": "Stock",
+     "dest": "stock",
+     "confidence": "generated",
+     "type_level": "exact",
+     "issues": []
+    }
+   ],
+   "dest_required_unmapped": []
+  },
+  {
+   "source": "dbo.Reviews",
+   "dest": "reviews",
+   "confidence": "generated",
+   "status": "approved",
+   "reason": "destination schema will be generated from the source",
+   "looks_like_backup": false,
+   "source_has_pk": true,
+   "columns": [
+    {
+     "source": "ReviewId",
+     "dest": "review_id",
+     "confidence": "generated",
+     "type_level": "exact",
+     "issues": []
+    },
+    {
+     "source": "ProductId",
+     "dest": "product_id",
+     "confidence": "generated",
+     "type_level": "exact",
+     "issues": []
+    },
+    {
+     "source": "CustomerId",
+     "dest": "customer_id",
+     "confidence": "generated",
+     "type_level": "exact",
+     "issues": []
+    },
+    {
+     "source": "Rating",
+     "dest": "rating",
+     "confidence": "generated",
+     "type_level": "exact",
+     "issues": []
+    },
+    {
+     "source": "Body",
+     "dest": "body",
+     "confidence": "generated",
+     "type_level": "exact",
+     "issues": []
+    }
+   ],
+   "dest_required_unmapped": []
+  }
+ ],
+ "source_columns": {
+  "dbo.Categories": {
+   "CategoryId": {
+    "type": "int",
+    "nullable": false,
+    "has_default": false
+   },
+   "Name": {
+    "type": "nvarchar(80)",
+    "nullable": false,
+    "has_default": false
+   }
+  },
+  "dbo.Customers": {
+   "CustomerId": {
+    "type": "int",
+    "nullable": false,
+    "has_default": false
+   },
+   "FullName": {
+    "type": "nvarchar(120)",
+    "nullable": false,
+    "has_default": false
+   },
+   "Email": {
+    "type": "nvarchar(160)",
+    "nullable": false,
+    "has_default": false
+   },
+   "City": {
+    "type": "nvarchar(80)",
+    "nullable": true,
+    "has_default": false
+   },
+   "CreatedAt": {
+    "type": "datetime2",
+    "nullable": false,
+    "has_default": false
+   }
+  },
+  "dbo.OrderItems": {
+   "OrderItemId": {
+    "type": "int",
+    "nullable": false,
+    "has_default": false
+   },
+   "OrderId": {
+    "type": "int",
+    "nullable": false,
+    "has_default": false
+   },
+   "ProductId": {
+    "type": "int",
+    "nullable": false,
+    "has_default": false
+   },
+   "Quantity": {
+    "type": "int",
+    "nullable": false,
+    "has_default": false
+   },
+   "UnitPrice": {
+    "type": "decimal(10,2)",
+    "nullable": false,
+    "has_default": false
+   }
+  },
+  "dbo.Orders": {
+   "OrderId": {
+    "type": "int",
+    "nullable": false,
+    "has_default": false
+   },
+   "CustomerId": {
+    "type": "int",
+    "nullable": false,
+    "has_default": false
+   },
+   "OrderDate": {
+    "type": "datetime2",
+    "nullable": false,
+    "has_default": false
+   },
+   "Status": {
+    "type": "nvarchar(20)",
+    "nullable": false,
+    "has_default": false
+   },
+   "Total": {
+    "type": "decimal(12,2)",
+    "nullable": false,
+    "has_default": false
+   }
+  },
+  "dbo.Products": {
+   "ProductId": {
+    "type": "int",
+    "nullable": false,
+    "has_default": false
+   },
+   "CategoryId": {
+    "type": "int",
+    "nullable": false,
+    "has_default": false
+   },
+   "Name": {
+    "type": "nvarchar(120)",
+    "nullable": false,
+    "has_default": false
+   },
+   "Price": {
+    "type": "decimal(10,2)",
+    "nullable": false,
+    "has_default": false
+   },
+   "Stock": {
+    "type": "int",
+    "nullable": false,
+    "has_default": false
+   }
+  },
+  "dbo.Reviews": {
+   "ReviewId": {
+    "type": "int",
+    "nullable": false,
+    "has_default": false
+   },
+   "ProductId": {
+    "type": "int",
+    "nullable": false,
+    "has_default": false
+   },
+   "CustomerId": {
+    "type": "int",
+    "nullable": false,
+    "has_default": false
+   },
+   "Rating": {
+    "type": "int",
+    "nullable": false,
+    "has_default": false
+   },
+   "Body": {
+    "type": "nvarchar(400)",
+    "nullable": true,
+    "has_default": false
+   }
+  }
+ },
+ "dest_columns": {},
+ "llm": {
+  "used": false,
+  "skipped_reason": "disabled by request"
+ },
+ "updated_at": "2026-12-21T19:31:25.150983+00:00"
+}

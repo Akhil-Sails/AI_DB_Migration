@@ -4,10 +4,19 @@ import json
 from datetime import datetime, timezone
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import pytest
 from httpx import AsyncClient
 
 from app.models.schemas import ColumnMetadata, PipelineMetadata, TableMetadata
 from app.services.er_diagram import build_d3_graph, export_html, export_png, export_svg
+
+
+@pytest.fixture(autouse=True)
+def _no_settings_freeze():
+    """/analyze freezes the (mocked) SQL Server config into the project's settings file;
+    a MagicMock config cannot be serialized, and these tests don't exercise that copy."""
+    with patch("app.api.routes.schema.project_config.freeze"):
+        yield
 
 
 # ── Fixtures ──────────────────────────────────────────────────────────────
@@ -114,7 +123,7 @@ async def test_analyze_project_name_is_the_database_name(async_client: AsyncClie
     async def _fake_get_or_create(*, host: str, database: str, **_kwargs):
         created.append((host, database))
         proj = MagicMock()
-        proj.id = "proj-1"
+        proj.id = "00000000-0000-0000-0000-000000000001"
         return proj
 
     mock_repo = MagicMock()
@@ -128,8 +137,8 @@ async def test_analyze_project_name_is_the_database_name(async_client: AsyncClie
     with (
         patch("app.api.routes.schema._background_analyze", new_callable=AsyncMock),
         patch("app.api.routes.schema.connection_config.get_sqlserver_config") as mock_cfg,
-        patch("app.api.routes.schema.database.async_session_factory", return_value=mock_db),
-        patch("app.api.routes.schema.ProjectRepository", return_value=mock_repo),
+        patch("app.core.database.async_session_factory", return_value=mock_db),
+        patch("app.repositories.projects.ProjectRepository", return_value=mock_repo),
         patch("app.services.migration_run.wiring.ensure_run_for_session", new_callable=AsyncMock),
     ):
         mock_cfg.return_value.host = "test-server"
@@ -150,7 +159,7 @@ async def test_analyze_reuses_same_project_across_calls_for_same_connection(
         nonlocal call_count
         call_count += 1
         proj = MagicMock()
-        proj.id = "proj-x"  # same project returned every time, as the real repo would
+        proj.id = "00000000-0000-0000-0000-00000000000a"  # same project returned every time, as the real repo would
         return proj
 
     mock_repo = MagicMock()
@@ -164,8 +173,8 @@ async def test_analyze_reuses_same_project_across_calls_for_same_connection(
     with (
         patch("app.api.routes.schema._background_analyze", new_callable=AsyncMock),
         patch("app.api.routes.schema.connection_config.get_sqlserver_config") as mock_cfg,
-        patch("app.api.routes.schema.database.async_session_factory", return_value=mock_db),
-        patch("app.api.routes.schema.ProjectRepository", return_value=mock_repo),
+        patch("app.core.database.async_session_factory", return_value=mock_db),
+        patch("app.repositories.projects.ProjectRepository", return_value=mock_repo),
         patch("app.services.migration_run.wiring.ensure_run_for_session", new_callable=AsyncMock),
     ):
         mock_cfg.return_value.host = "test-server"
